@@ -205,6 +205,8 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
   - The timer manager runs a looping timer `floor((now - expire) / rate) + 1` times in one frame, so the cost per second is fixed at 60 calls whatever the frame rate. The timer does not care whether the widget is drawn. UE only draws a world widget that was seen in the last 0.5 s, but the Blueprint callback still runs.
   - Source: `TimerManager.cpp` Tick, `UKismetSystemLibrary::RetriggerableDelay`. Found by reading the cooked bytecode, so confirm it in the Blueprint graph.
 - **Mod:** SNMAS_Perf, with F9 on, hooks `OnHealthChange` and re-sets the timer at 0.05 s (`HealthBarRate`), at 0.2 s on NPCs farther than `CoopNearDistance` from every player (`HealthBarFarRate`), and clears it 3 s after the last change (`HealthBarIdleSeconds`). The damage trail eases about 3x slower. SNMAS_Diagnostics logs `healthTimerActive` every 60 s.
+- **Snap mode (`HealthBarSnap`, default on, F9 on):** no timer and no damage trail. The pre hook queues one write 30 ms later (`HealthBarSnapDelayMs`), after the event has armed its timer. That write clears the `HealthChange` timer and calls `SetPercent` on `HealthBar` and `HealthBar_OverTime` with `HealthPercent`, and `SetText` on `HealthText` with the integer health. The values are the event's own: `OnHealthChange` stores `HealthPercent = Health / MaxHealth`, and `HealthChange` reads the same numbers again from `TargetActor` through `BPI_GetHealth` (fallback `BPI_Generic.GetHP`). The log line `health bar timers:` ends with `snapped=<count>`.
+- **What `HealthChange` writes (bytecode):** `HealthText.SetText(IntToText(Health))`, `HealthBar.SetPercent(HealthPercent)`, `HealthBar_OverTime.SetPercent(FInterpTo(OverTime.Percent, HealthPercent, 0.0166, 5))`, then `RetriggerableDelay(3.0)`. When the delay completes it only calls `K2_ClearAndInvalidateTimerHandle(HealthChangeTimer)`. It hides and fades nothing. The bar's hide animation and `RemovalTimer` (20 s) are separate paths, so snap mode leaves them alone.
 - **UE4SS v4.0.0 hook behavior (live test):**
   - `RegisterHook` on `Widget_AI_Healthbar_C:OnHealthChange` registers and its pre callback runs, for both a driver call and real damage. The post callback never runs. The same holds for the timer function `HealthChange`: its pre callback ran about 30000 times in 5 minutes, its post callback never.
   - So the mod hooks the pre callback only. It records the widget, and the one second loop re-sets the timer after the event has finished, then clears it after the idle time. The timer runs at the game's 0.0166 s for up to one second after a change.
@@ -215,6 +217,11 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
   - Give the callback a `DeltaSeconds` and pass the real value to `FInterpTo`, so the easing looks the same at any timer rate.
   - Call `SetText` only when the integer health changed.
   - Or drop the timer: ease in a widget animation or a Tick that turns itself off once the bar has converged.
+- **Engine-side fix for the lead dev (keeps the trail, no timer, no per-frame CPU work):**
+  - Draw both bars from one material with the scalar parameters `OldPercent`, `NewPercent` and `ChangeTime`.
+  - On a health change, set the three parameters once: `OldPercent` to the value currently shown, `NewPercent` to the new value, `ChangeTime` to the current game time.
+  - In the material, compute the shown value on the GPU with the Time node: `lerp(OldPercent, NewPercent, saturate((Time - ChangeTime) / Duration))`, then mask the bar with it. The red trail is the same lerp with a longer `Duration` or a delay.
+  - Delete `HealthChange`, `HealthChangeTimer` and the `RetriggerableDelay`. The 3 s clear is then not needed.
 - **UE5 note:**
   - `SetTimer` has a max-once-per-frame option in later versions. (Suggestion, name and version not confirmed here.) Use it for any looping timer shorter than a frame.
   - World-space widgets that are never drawn should not run timers at all. Start the timer when the widget becomes visible. (Suggestion.)

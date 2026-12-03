@@ -46,6 +46,22 @@ return {
         kind = "property", name = "TargetActor", asset = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar",
         how = "the NPC the widget shows, read to find the distance to the nearest player",
     },
+    HealthPercentProperty = {
+        kind = "property", name = "HealthPercent", asset = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar",
+        how = "float the OnHealthChange event sets from Health / MaxHealth, read by snap mode",
+    },
+    HealthBarWidget = {
+        kind = "property", name = "HealthBar", asset = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar",
+        how = "ProgressBar with the real health, set by snap mode",
+    },
+    HealthTrailWidget = {
+        kind = "property", name = "HealthBar_OverTime", asset = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar",
+        how = "ProgressBar for the red damage trail, snapped to the real health by snap mode",
+    },
+    HealthTextWidget = {
+        kind = "property", name = "HealthText", asset = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar",
+        how = "text block with the integer health, set by snap mode",
+    },
     FrameCapCVar = { kind = "cvar", name = "t.MaxFPS", how = "console command, set from FrameCap in config.lua" },
     _config = {
         ActorRules = "classkeys",

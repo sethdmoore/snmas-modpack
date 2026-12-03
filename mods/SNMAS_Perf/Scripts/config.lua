@@ -100,6 +100,12 @@ return {
     HealthBarIdleSeconds = 3,
     HealthBarFarRate = 0.2,
 
+    -- Snap mode, active only while F9 is on. Each health change clears the timer and sets the bar, the damage trail
+    -- bar and the text once to their final values. There is no damage trail animation and no timer at all.
+    -- HealthBarSnapDelayMs is how long after the event the values are written. false keeps the re-arm behavior above.
+    HealthBarSnap = true,
+    HealthBarSnapDelayMs = 30,
+
     -- Co-op. Distance is measured to the nearest player, so a host does not slow down what a guest is next to.
     -- On a client (not the host), only these classes are throttled, because they change what this machine
     -- draws. Movement, behavior trees, timelines and skeletal meshes (animation notifies can hit) stay untouched there.

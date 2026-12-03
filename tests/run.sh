@@ -73,6 +73,11 @@ check "$hbh" $'hook leaves the timer until the loop runs:\t0\\.0166\t0\\.0166'
 check "$hbh" $'hook near, far timers:\t0\\.05\t0\\.2\n'
 check "$hbh" $'after idle near, far timers:\tnil\tnil\n'
 check "$hbh" $'hook while off leaves the game\'s timer:\t0\\.0166'
+hbs=$(cd "$TMP" && MOCK_HBSNAP=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$hbs" $'snap queues one write, timer untouched:\t1\t0\.0166'
+check "$hbs" $'snap bar, trail, text, timer:\t0\.25\t0\.25\ttext:25\tnil'
+check "$hbs" $'snap while off queues nothing:\t0\t0\.0166'
+check "$hbs" 'health bar timers: rearmed=0 cleared=0 waiting=0 snapped=1'
 mpc=$(cd "$TMP" && MOCK_MPCOSMETIC=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
 check "$mpc" $'coop rpg at player 2:\tnil\trpg far from both:\tnil\tskel 300m:\tnil'
 net=$(cd "$TMP" && MOCK_NETRATE=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)

@@ -825,7 +825,7 @@ end
 -- pre callback runs. So the hook only records the widget. The one second loop re-arms the timer after the event has
 -- finished, and clears it HealthBarIdleSeconds after the last change. Turning F9 off restores nothing: the next
 -- health change re-arms the timer at the game's rate, and the hook does nothing while off.
-local hb = { pending = {}, hooked = false, rearmed = 0, cleared = 0, lastLog = os.clock() }
+local hb = { pending = {}, hooked = false, rearmed = 0, cleared = 0, snapped = 0, lastLog = os.clock() }
 
 local function HealthbarDistance(w)
     local t = try(function() return w.TargetActor end)
@@ -845,10 +845,35 @@ local function HealthbarDistance(w)
     return best < math.huge and best or nil
 end
 
-local function OnHealthChange(ctx)
+-- Snap mode: the pre hook runs before the event arms its timer, so the final values are written a moment later,
+-- after the event has run. One write per health change, no timer, no damage trail.
+local function SnapHealthBar(w, health, maxHealth)
+    if not (w and w:IsValid()) then return end
+    pcall(function() UEHelpers.GetKismetSystemLibrary():K2_ClearTimer(w, N.HealthTimerFunction.name) end)
+    local pct
+    if health and maxHealth and maxHealth > 0 then pct = health / maxHealth end
+    pct = pct or try(function() return w[N.HealthPercentProperty.name] end)
+    if type(pct) ~= "number" then return end
+    pcall(function() w[N.HealthBarWidget.name]:SetPercent(pct) end)
+    pcall(function() w[N.HealthTrailWidget.name]:SetPercent(pct) end)
+    if health then pcall(function() w[N.HealthTextWidget.name]:SetText(FText(tostring(math.floor(health)))) end) end
+    hb.snapped = hb.snapped + 1
+end
+
+local function OnHealthChange(ctx, healthParam, maxParam)
     if not (opt.on and Config.HealthBarIdleClear) then return end
     local w = try(function() return ctx:get() end)
     if not (w and w:IsValid()) then return end
+    if Config.HealthBarSnap then
+        local health = try(function() return healthParam:get() end)
+        local maxHealth = try(function() return maxParam:get() end)
+        if type(health) ~= "number" then health = nil end
+        if type(maxHealth) ~= "number" then maxHealth = nil end
+        ExecuteInGameThreadWithDelay(Config.HealthBarSnapDelayMs, function()
+            if opt.on then SnapHealthBar(w, health, maxHealth) end
+        end)
+        return
+    end
     hb.pending[w:GetAddress()] = { w = w, t = os.clock(), armed = false }
 end
 
@@ -892,7 +917,7 @@ LoopInGameThreadWithDelay(1000, function()
         hb.lastLog = now
         local n = 0
         for _ in pairs(hb.pending) do n = n + 1 end
-        log("health bar timers: rearmed=%d cleared=%d waiting=%d", hb.rearmed, hb.cleared, n)
+        log("health bar timers: rearmed=%d cleared=%d waiting=%d snapped=%d", hb.rearmed, hb.cleared, n, hb.snapped)
     end
 end)
 

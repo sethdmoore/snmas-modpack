@@ -4,7 +4,7 @@ local MODS = arg[1]
 package.path = MODS .. "/shared/?/?.lua;" .. package.path
 -- MOCK_GPU=<preset> runs SNMAS_Perf with that GpuPreset and an 80 percent resolution scale.
 local realDofile = dofile
-local perfEnv = os.getenv("MOCK_GPU") or os.getenv("MOCK_HB") or os.getenv("MOCK_HBHOOK") or os.getenv("MOCK_SHADOW") or os.getenv("MOCK_WX") or os.getenv("MOCK_LOAD") or os.getenv("MOCK_MENUCAP") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_NETRATE") or os.getenv("MOCK_EXEMPT")
+local perfEnv = os.getenv("MOCK_GPU") or os.getenv("MOCK_HB") or os.getenv("MOCK_HBHOOK") or os.getenv("MOCK_HBSNAP") or os.getenv("MOCK_SHADOW") or os.getenv("MOCK_WX") or os.getenv("MOCK_LOAD") or os.getenv("MOCK_MENUCAP") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_NETRATE") or os.getenv("MOCK_EXEMPT")
 if true then
   function dofile(path)
     local cfg = realDofile(path)
@@ -14,7 +14,7 @@ if true then
       if MP_P2 or os.getenv("MOCK_MP") or os.getenv("MOCK_CLIENT") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_EXEMPT") or os.getenv("MOCK_HB") then cfg.CoopMaxRescanPerFrame = 100 end
       if os.getenv("MOCK_MPCOSMETIC") then cfg.CoopThrottleReplicated = false end
       if os.getenv("MOCK_HB") then cfg.HealthBarTimer = true end
-      if os.getenv("MOCK_HBHOOK") then cfg.HealthBarIdleSeconds = 0 end
+      if os.getenv("MOCK_HBHOOK") then cfg.HealthBarIdleSeconds = 0 cfg.HealthBarSnap = false end
       if os.getenv("MOCK_EXEMPT") then cfg.CoopRemoteExempt = { RPGCharacterMovementComponent = true } end
       if os.getenv("MOCK_NETRATE") then
         cfg.NetUpdateByDistance, cfg.NetUpdateClasses, cfg.CoopMaxRescanPerFrame = true, { ["BP_AI_NPC_C"] = true }, 100
@@ -61,7 +61,7 @@ HOOKS = {}
 -- UE4SS v4.0.0 runs the pre callback of a script hook on a Blueprint event and never the post callback (live test).
 -- A mod that passes one function gets it as the pre callback.
 function RegisterHook(path, pre, post) HOOKS[path] = { pre = pre, post = post } end
-function FireHook(path, ctx) local h = HOOKS[path] if h and h.pre then h.pre(ctx) end end
+function FireHook(path, ctx, ...) local h = HOOKS[path] if h and h.pre then h.pre(ctx, ...) end end
 function RegisterLoadMapPostHook(f) MAPHOOK = f end
 function RegisterLoadMapPreHook(f) PREHOOK = f end
 local nextAddr = 1
@@ -255,6 +255,28 @@ if os.getenv("MOCK_MP") then
 end
 local function wt(d) for _, c in ipairs(comps) do if c.owner.dist == d and c.cls == "WidgetComponent" then return c.widget.timer, c.iv end end end
 print("widget 10 m, 300 m:", select(2, wt(1000)), select(2, wt(30000)), "timers:", (wt(1000)), (wt(30000)))
+if os.getenv("MOCK_HBSNAP") then
+  local path = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar.Widget_AI_Healthbar_C:OnHealthChange"
+  function FText(t) return "text:" .. t end
+  local function bar(p) return { Percent = p, SetPercent = function(b, v) b.Percent = v end } end
+  local function txt() return { SetText = function(b, v) b.Text = v end } end
+  local w = comps[4].widget
+  w.HealthBar, w.HealthBar_OverTime, w.HealthText, w.HealthPercent = bar(1), bar(1), txt(), 0.25
+  local n0 = #timers
+  FireHook(path, { get = function() return w end }, { get = function() return 25 end }, { get = function() return 100 end })
+  print("snap queues one write, timer untouched:", #timers - n0, w.timer)
+  timers[#timers]()
+  print("snap bar, trail, text, timer:", w.HealthBar.Percent, w.HealthBar_OverTime.Percent, w.HealthText.Text, tostring(w.timer))
+  CLK_OFF = CLK_OFF + 100
+  for _, f in ipairs(delayFns) do f() end
+  w.timer = 0.0166
+  binds.F9()
+  n0 = #timers
+  FireHook(path, { get = function() return w end }, { get = function() return 10 end }, { get = function() return 100 end })
+  print("snap while off queues nothing:", #timers - n0, w.timer)
+  binds.F9()
+  os.exit(0)
+end
 if os.getenv("MOCK_HBHOOK") then
   for _, f in ipairs(delayFns) do f() end
   local path = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar.Widget_AI_Healthbar_C:OnHealthChange"
