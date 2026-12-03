@@ -114,6 +114,33 @@ return {
     },
     RowLabelVariable = { kind = "property", name = "Label", asset = "/Game/UI/OptionsMenu/InputRow", how = "row label text variable" },
     RowLabelText = { kind = "widget", name = "LabelText", asset = "/Game/UI/OptionsMenu/InputRow", how = "TextBlock found by name in the rebind row" },
+    ZoneMapClassPath = {
+        kind = "class", name = "/Game/Moz/Map/MapOverhaul/WBP_ZoneMap.WBP_ZoneMap_C",
+        asset = "/Game/Moz/Map/MapOverhaul/WBP_ZoneMap", how = "RegisterHook prefix for InitQuestMarker",
+    },
+    InitQuestMarker = {
+        kind = "function", name = "InitQuestMarker", asset = "/Game/Moz/Map/MapOverhaul/WBP_ZoneMap",
+        how = "RegisterHook, extra markers are added after it runs, then it is called again",
+    },
+    ZoneQuestMarkers = {
+        kind = "property", name = "QuestMarkers", asset = "/Game/Moz/Map/MapOverhaul/WBP_ZoneMap",
+        how = "array of the zone map's 3 MapMarker widgets, grown by the mod",
+    },
+    ZoneQuestCircles = {
+        kind = "property", name = "QuestCircles", asset = "/Game/Moz/Map/MapOverhaul/WBP_ZoneMap",
+        how = "array of the zone map's 3 quest location circle images, grown by the mod",
+    },
+    ChaliceIcon = {
+        kind = "widget", name = "ChaliceIcon", asset = "/Game/Moz/Journal/QuestLog/Tracker/QuestTrackerEntry",
+        how = "the trophy Image of an entry, tinted per quest with SetBrushTintColor",
+    },
+    SetBrushTintColor = { kind = "engine", name = "SetBrushTintColor", how = "Image function, called on the trophy with a SlateColor" },
+    MarkerIcon = {
+        kind = "widget", name = "Icon", asset = "/Game/Moz/Map/MapMarker",
+        how = "the Image of a zone map quest marker, tinted per quest with SetColorAndOpacity",
+    },
+    SetColorAndOpacity = { kind = "engine", name = "SetColorAndOpacity", how = "Image function, called on the marker icon with a LinearColor" },
+    ImageClass = { kind = "engine", name = "/Script/UMG.Image", how = "StaticConstructObject, makes the extra quest circles" },
     -- The pak patches the quest limit in Blueprint bytecode. Each is an EX_IntConst (0x1D) with operand 3.
     PatchSlotCheckbox = {
         kind = "bytecode", name = "QuestLogSlot track checkbox: Less_IntInt(GetTrackedCount, 3)",

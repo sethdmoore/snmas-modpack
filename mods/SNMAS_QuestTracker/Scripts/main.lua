@@ -329,6 +329,81 @@ local function Invalidate(...)
     end
 end
 
+-- Quest colors --------------------------------------------------------------------------------------------
+-- The game tints the tracker trophy (QuestTrackerEntry.ChaliceIcon, SetBrushTintColor in InitTracker) and the
+-- zone map marker (QuestMarkers[i].Icon, SetColorAndOpacity in InitQuestMarker) from a switch on the position i:
+-- 0 red, 1 orange, 2 blue, anything else the default. The mod gives each quest a slot instead, so a quest keeps
+-- its color while other quests come and go. Slots 1 to 3 are the game's colors, 4 to 6 are bright, and 7 and up
+-- step the hue by the golden angle at a lower value, so any count works.
+
+local GOLDEN_ANGLE = 137.508
+local FIXED_COLORS = {
+    { 1.0, 0.1222, 0.0824 }, { 1.0, 0.6679, 0.0662 }, { 0.1456, 0.3592, 1.0 },
+    { 0.2, 0.9, 0.25 }, { 0.75, 0.3, 1.0 }, { 0.1, 0.85, 0.9 },
+}
+
+local function HsvToRgb(h, s, v)
+    local c = v * s
+    local hp = (h % 360) / 60
+    local x = c * (1 - math.abs(hp % 2 - 1))
+    local sector = math.floor(hp)
+    local r, g, b = 0, 0, 0
+    if sector == 0 then r, g = c, x
+    elseif sector == 1 then r, g = x, c
+    elseif sector == 2 then g, b = c, x
+    elseif sector == 3 then g, b = x, c
+    elseif sector == 4 then r, b = x, c
+    else r, b = c, x end
+    local m = v - c
+    return r + m, g + m, b + m
+end
+
+local function SlotColor(slot)
+    local fixed = FIXED_COLORS[slot]
+    if fixed then return { R = fixed[1], G = fixed[2], B = fixed[3], A = 1.0 } end
+    local r, g, b = HsvToRgb(330 + (slot - #FIXED_COLORS - 1) * GOLDEN_ANGLE, 0.9, Config.DarkColorValue)
+    return { R = r, G = g, B = b, A = 1.0 }
+end
+
+local slotOf, holder = {}, {}
+
+-- A tracked quest keeps its slot for as long as it stays tracked. A quest tracked again later asks for its old
+-- slot first and takes the lowest free one if another quest holds it.
+local function AssignColors(list)
+    local current = {}
+    for _, q in ipairs(list) do current[q.id] = true end
+    for slot, id in pairs(holder) do
+        if not current[id] then holder[slot] = nil end
+    end
+    for _, q in ipairs(list) do
+        if holder[slotOf[q.id] or 0] ~= q.id then
+            local s = slotOf[q.id]
+            if not (s and holder[s] == nil) then
+                s = 1
+                while holder[s] do s = s + 1 end
+            end
+            slotOf[q.id] = s
+            holder[s] = q.id
+        end
+    end
+end
+
+local function ColorOf(id)
+    local slot = id and slotOf[id]
+    return slot and SlotColor(slot) or nil
+end
+
+local function TintTrophy(entry, id)
+    local color = Config.QuestColors and ColorOf(id)
+    if not color then return end
+    local icon = try(function() return entry[N("ChaliceIcon")] end)
+    if not valid(icon) then icon = FindChild(try(function() return entry.WidgetTree.RootWidget end), N("ChaliceIcon")) end
+    if valid(icon) then
+        pcall(function() icon[N("SetBrushTintColor")](icon, { SpecifiedColor = color, ColorUseRule = 0 }) end)
+        Invalidate(icon)
+    end
+end
+
 local lastFill = {}
 -- Trackers seen by FillExtras with the tracked quests as of their last fill, for WatchQuestLog.
 local watched = {}
@@ -388,7 +463,22 @@ local function FillExtras(tracker, secondPass)
     local ids = {}
     for i = 1, want do ids[i] = rest[i].id end
     local signature = #base .. ":" .. table.concat(ids, ",")
+    AssignColors(tracked)
+    -- InitTracker recolors the built-in entries by position each time it runs, so every pass paints them again.
+    local function paint()
+        for i, c in ipairs(base) do
+            local vis = try(function() return c:GetVisibility() end)
+            if vis ~= COLLAPSED and vis ~= HIDDEN then
+                local id = readable and try(function() return c[N("EntryQuestID")]:ToString() end) or (tracked[i] and tracked[i].id)
+                TintTrophy(c, id)
+            end
+        end
+        for i = 1, want do
+            if valid(mine[i]) then TintTrophy(mine[i], rest[i].id) end
+        end
+    end
     if secondPass and lastFill[key] == signature then
+        paint()
         FitHeight(layout, box, #tracked)
         Invalidate(box, layout and layout.scroll, layout and layout.cap, layout and layout.outer, tracker)
         return
@@ -415,6 +505,7 @@ local function FillExtras(tracker, secondPass)
     for i = want + 1, #mine do
         if valid(mine[i]) then pcall(function() mine[i]:SetVisibility(COLLAPSED) end) end
     end
+    paint()
     Invalidate(box, layout and layout.scroll, layout and layout.cap, layout and layout.outer, tracker)
     local shown, height, overflow = FitHeight(layout, box, #tracked)
     -- A second full pass after the next layout: wrapped text gets its final height, and any change that
@@ -450,7 +541,10 @@ end
 -- The save fills QuestLog after the map loads, and the game does not call InitTracker for that. A tracker built
 -- before the fill kept showing no quests, so the tracked quests are compared on a timer. A change the game
 -- reports through InitTracker has already updated the stored signature by the time this looks.
+local HookZoneMap
 local function WatchQuestLog()
+    -- The zone map class is loaded when the map is first built, so its hook is retried here.
+    if Config.ZoneMapMarkers then HookZoneMap() end
     for key, w in pairs(watched) do
         if not valid(w.tracker) then
             watched[key] = nil
@@ -476,6 +570,116 @@ local function HookInitTracker()
     local ok, err = pcall(function() RegisterHook(TRACKER_CLASS .. ":" .. N("InitTracker"), cb, cb) end)
     initHooked = ok
     log("InitTracker hook %s", ok and "registered" or ("failed: " .. tostring(err)))
+end
+
+-- Zone map quest markers ---------------------------------------------------------------------------------
+-- WBP_ZoneMap.InitQuestMarker loops over its QuestMarkers array and shows marker i for tracked quest i, with
+-- QuestCircles[i] as that quest's location circle. Construct fills both arrays from 3 designer widgets
+-- (QuestMarker, QuestMarker_1, QuestMarker_2 and 3 Image_QuestLocationCircle), so only 3 quests got a marker.
+-- Extra markers and circles are cloned from the last designer pair, appended to the arrays, and InitQuestMarker
+-- runs again to place them.
+
+local zoneAppendFailed = false
+local function CloneIntoParent(template, clone)
+    local parent = try(function() return template:GetParent() end)
+    if not valid(parent) then return false end
+    local slot = try(function() return parent:AddChildToOverlay(clone) end)
+    local from = try(function() return template.Slot end)
+    if slot and valid(from) then
+        for _, prop in ipairs({ "HorizontalAlignment", "VerticalAlignment", "Padding" }) do
+            pcall(function() slot[prop] = from[prop] end)
+        end
+    end
+    return slot ~= nil
+end
+
+local function GrowZoneMap(zone)
+    if zoneAppendFailed or not valid(zone) or not IsRuntimeInstance(zone) then return false end
+    local comp = PlayerComponentFor(zone)
+    if not valid(comp) then return false end
+    local want = #TrackedQuests(comp)
+    if Config.MaxTrackedQuests > 0 then want = math.min(want, Config.MaxTrackedQuests) end
+    local markers = try(function() return zone[N("ZoneQuestMarkers")] end)
+    local circles = try(function() return zone[N("ZoneQuestCircles")] end)
+    local haveM = markers and try(function() return markers:GetArrayNum() end) or 0
+    local haveC = circles and try(function() return circles:GetArrayNum() end) or 0
+    if haveM == 0 or haveC == 0 or (haveM >= want and haveC >= want) then return false end
+    local tm, tc = markers[haveM], circles[haveC]
+    local wbl = StaticFindObject(N("WidgetBlueprintLibrary"))
+    local imageClass = StaticFindObject(N("ImageClass"))
+    local pc = try(function() return zone:GetOwningPlayer() end)
+    if not (valid(tm) and valid(tc) and valid(wbl) and valid(imageClass)) then return false end
+    local grew = false
+    for n = math.max(haveM, haveC) + 1, want do
+        local marker = try(function() return wbl:Create(zone, tm:GetClass(), pc) end)
+        local circle = try(function() return StaticConstructObject(imageClass, zone.WidgetTree) end)
+        if not (valid(marker) and valid(circle)) then log("could not create zone map marker %d", n) break end
+        for _, prop in ipairs({ "Brush", "ColorAndOpacity", "RenderTransform", "RenderTransformPivot", "Visibility" }) do
+            pcall(function() circle[prop] = tc[prop] end)
+        end
+        pcall(function() marker:SetVisibility(HIDDEN) end)
+        if not (CloneIntoParent(tm, marker) and CloneIntoParent(tc, circle)) then log("could not place zone map marker %d", n) break end
+        pcall(function() markers[n] = marker end)
+        pcall(function() circles[n] = circle end)
+        if (try(function() return markers:GetArrayNum() end) or 0) < n then
+            zoneAppendFailed = true
+            log("the zone map's marker array cannot grow, extra quests get no map marker")
+            break
+        end
+        grew = true
+    end
+    if grew then log("zone map markers grown to %d", try(function() return markers:GetArrayNum() end) or 0) end
+    return grew
+end
+
+-- InitQuestMarker shows marker i for tracked quest i, in quest log order, and tints its Icon by position.
+local function ColorZoneMarkers(zone)
+    if not Config.QuestColors or not valid(zone) or not IsRuntimeInstance(zone) then return end
+    local comp = PlayerComponentFor(zone)
+    local markers = try(function() return zone[N("ZoneQuestMarkers")] end)
+    if not valid(comp) or not markers then return end
+    local tracked = TrackedQuests(comp)
+    AssignColors(tracked)
+    for i, q in ipairs(tracked) do
+        local marker = try(function() return markers[i] end)
+        local icon = valid(marker) and try(function() return marker[N("MarkerIcon")] end)
+        local color = ColorOf(q.id)
+        -- The designer set the chalice brush on the 3 built-in markers only. A created marker has a blank brush and draws a square.
+        local first = i > 1 and try(function() return markers[1][N("MarkerIcon")] end)
+        if valid(icon) and valid(first) and not valid(try(function() return icon.Brush.ResourceObject end)) then
+            pcall(function() icon.Brush = first.Brush end)
+        end
+        if valid(icon) and color then
+            pcall(function() icon[N("SetColorAndOpacity")](icon, color) end)
+            Invalidate(icon)
+        end
+    end
+end
+
+local pendingZone = {}
+local function ScheduleZoneFill(zone)
+    if not valid(zone) then return end
+    local key = zone:GetAddress()
+    if pendingZone[key] then return end
+    pendingZone[key] = true
+    ExecuteInGameThreadWithDelay(50, function()
+        pendingZone[key] = nil
+        if not valid(zone) then return end
+        local ok, grew = pcall(GrowZoneMap, zone)
+        if not ok then log("error: %s", tostring(grew)) return end
+        -- Only a grown array needs another pass, so this does not loop.
+        if grew then pcall(function() zone[N("InitQuestMarker")](zone) end) end
+        local painted, err = pcall(ColorZoneMarkers, zone)
+        if not painted then log("error: %s", tostring(err)) end
+    end)
+end
+
+local zoneHooked = false
+function HookZoneMap()
+    if zoneHooked then return end
+    local function cb(ctx) ScheduleZoneFill(try(function() return ctx:get() end)) end
+    zoneHooked = pcall(function() RegisterHook(N("ZoneMapClassPath") .. ":" .. N("InitQuestMarker"), cb, cb) end)
+    if zoneHooked then log("zone map hook registered") end
 end
 
 local function FillAllTrackers()
@@ -844,11 +1048,13 @@ rowLoop = LoopInGameThreadWithDelay(Config.InputRowRetryMs, function()
 end)
 ExecuteInGameThread(function() pcall(RegisterActions) end)
 
-RegisterKeyBind(Key.F1, { ModifierKey.CONTROL }, function()
-    ExecuteInGameThread(function()
-        local ok, err = pcall(Probe)
-        if not ok then log("probe error: %s", tostring(err)) end
+if Config.ProbeKeyCtrlF1 then
+    RegisterKeyBind(Key.F1, { ModifierKey.CONTROL }, function()
+        ExecuteInGameThread(function()
+            local ok, err = pcall(Probe)
+            if not ok then log("probe error: %s", tostring(err)) end
+        end)
     end)
-end)
+end
 
-log("loaded (scale %.2f, Ctrl+F1 probe)", Config.TrackerScale)
+log("loaded (scale %.2f%s)", Config.TrackerScale, Config.ProbeKeyCtrlF1 and ", Ctrl+F1 probe" or "")

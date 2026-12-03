@@ -14,6 +14,7 @@
 - The zip ships the native module, which runs the update check, with its license notices.
 - The Mods page switches each mod with the game's own on/off checkbox.
 - The Mods button reads "MODS (update recommended)" and a notice shows once per launch when GitHub lists a newer mod pack release. The native module fetches the release list with Windows' own HTTP client, so no console window opens. Set `update_check = 0` in `SNMAS_Native/native.cfg` to turn the check off.
+- Quest tracker: each tracked quest keeps its own trophy and map marker color. Quests 1 to 3 use the game's red, orange and blue, 4 to 6 add green, purple and cyan, and 7 and up get darker colors, so extra quests no longer share one gold trophy and colors no longer change when other quests are accepted, finished or untracked. Map markers past the third now draw the trophy instead of a plain square.
 
 ## 0.1.4
 

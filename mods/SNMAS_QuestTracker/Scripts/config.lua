@@ -39,9 +39,21 @@ return {
     -- How often the tracked quests are compared with what the tracker shows. Catches a quest log that fills late.
     WatchMs = 1000,
 
+    -- Tint every tracked quest's trophy and zone map marker with its own color. The color follows the quest, so it
+    -- does not change when other quests are accepted, finished or untracked. Quests 1 to 3 use the game's red,
+    -- orange and blue, 4 to 6 add green, purple and cyan, and 7 and up use darker colors.
+    QuestColors = true,
+    -- Brightness, 0 to 1, of the colors for quest 7 and up.
+    DarkColorValue = 0.6,
+
+    -- Add a quest marker to the world map for every tracked quest, not just the first 3.
+    ZoneMapMarkers = true,
+
     -- Delay before scaling a newly created tracker, so its own Construct runs first.
     ApplyDelayMs = 500,
 
-    -- Write quest-probe-<time>.txt once the player's quest component exists. Ctrl+F1 writes one on demand.
+    -- Write quest-probe-<time>.txt once the player's quest component exists. ProbeKeyCtrlF1 writes one on demand.
     ProbeOnStart = true,
+    -- Set true to bind Ctrl+F1 to the probe. Off by default so no game key is taken.
+    ProbeKeyCtrlF1 = nil,
 }
