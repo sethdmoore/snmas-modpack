@@ -698,9 +698,9 @@ end
 local function OnGameThread(f)
     return function() ExecuteInGameThread(function() local ok, err = pcall(f) if not ok then log("error: %s", tostring(err)) end end) end
 end
-RegisterKeyBind(Key[Config.KeyBigger], OnGameThread(function() Step(Config.Step) end))
-RegisterKeyBind(Key[Config.KeySmaller], OnGameThread(function() Step(-Config.Step) end))
-RegisterKeyBind(Key[Config.KeyReset], OnGameThread(Reset))
+if Config.KeyBigger then RegisterKeyBind(Key[Config.KeyBigger], OnGameThread(function() Step(Config.Step) end)) end
+if Config.KeySmaller then RegisterKeyBind(Key[Config.KeySmaller], OnGameThread(function() Step(-Config.Step) end)) end
+if Config.KeyReset then RegisterKeyBind(Key[Config.KeyReset], OnGameThread(Reset)) end
 
 -- Apply as early as possible so the main menu already uses the scale.
 ExecuteInGameThread(function()
@@ -716,4 +716,4 @@ if Config.FixHudAnchors then
     end)
 end
 
-log("loaded (%s bigger, %s smaller, %s reset)", Config.KeyBigger, Config.KeySmaller, Config.KeyReset)
+log("loaded (keys: %s bigger, %s smaller, %s reset)", Config.KeyBigger or "none", Config.KeySmaller or "none", Config.KeyReset or "none")

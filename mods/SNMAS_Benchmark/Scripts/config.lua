@@ -8,9 +8,10 @@ return {
     HitchMs = 50,
     -- Sets t.MaxFPS 0 during the run and restores it after, so the frame cap does not hide gains.
     LiftFrameCap = true,
-    -- Real keys. F10 opens the console, F11 may toggle fullscreen, and SNMAS_UIScale uses Home, so none of them is used.
-    StartKey = "End",
-    RecordKey = "Delete",
+    -- Optional keys, for example "End" and "Delete". Unbound by default because the game uses many keys.
+    -- The start key also aborts a run. F10 opens the console and F11 may toggle fullscreen.
+    StartKey = nil,
+    RecordKey = nil,
     -- Route that the record key appends to.
     RecordRoute = "recorded",
     -- Terrain following. Each route flies once high, descends, then flies low on traced ground.

@@ -18,10 +18,10 @@ return {
     -- Logs our settings row next to a native slider row, to compare their layout.
     DebugDumpSettings = true,
 
-    -- The game binds none of these keys.
-    KeyBigger = "PAGE_UP",
-    KeySmaller = "PAGE_DOWN",
-    KeyReset = "HOME",
+    -- Hotkeys, for example "PAGE_UP". Unbound by default because the game uses many keys. Set only keys it leaves free.
+    KeyBigger = nil,
+    KeySmaller = nil,
+    KeyReset = nil,
 
     ShowMessages = true,
     MessageSeconds = 2,

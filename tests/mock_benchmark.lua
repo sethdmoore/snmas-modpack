@@ -268,6 +268,18 @@ local function printedMatch(p) for _, l in ipairs(printed) do if l:find(p) then 
 local function lastView() return viewLog[#viewLog] end
 
 dofile(MOD .. "/Scripts/main.lua")
+local boundKeys = {}
+for k in pairs(binds) do boundKeys[#boundKeys + 1] = k end
+eq(table.concat(boundKeys, ","), "ESCAPE", "only Escape is bound by default")
+tap("End") tap("Delete")
+eq(#viewLog + #messages, 0, "End and Delete do nothing by default")
+local realDofile = dofile
+function dofile(path)
+    local cfg = realDofile(path)
+    if path:find("config.lua", 1, true) then cfg.StartKey, cfg.RecordKey = "End", "Delete" end
+    return cfg
+end
+dofile(MOD .. "/Scripts/main.lua")
 eq(#viewLog, 0, "an idle load leaves the view alone")
 
 -- A full run through both starter routes.

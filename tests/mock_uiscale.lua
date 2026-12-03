@@ -143,6 +143,16 @@ end
 load()
 RunFrames()
 local function check(cond, msg) if not cond then error("FAIL: " .. msg) end print("ok  " .. msg) end
+check(next(binds) == nil, "no key is bound by default")
+local realDofile = dofile
+function dofile(path)
+    local cfg = realDofile(path)
+    if path:find("config.lua", 1, true) then cfg.KeyBigger, cfg.KeySmaller, cfg.KeyReset = "PAGE_UP", "PAGE_DOWN", "HOME" end
+    return cfg
+end
+load()
+RunFrames()
+check(binds.PAGE_UP and binds.PAGE_DOWN and binds.HOME, "keys set in config are bound")
 check(math.abs(realSettings.ApplicationScale - 0.8) < 1e-6, "startup applies config scale 0.8")
 check(SHARED["UIScale.original"] == 1.0, "original 1.0 kept in shared variable")
 

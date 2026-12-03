@@ -1,8 +1,8 @@
 -- SNMAS_Benchmark: camera flyover benchmark. Flies a spawned camera along fixed routes and writes frame times
 -- to bench-<route>-<time>-run<n>.tsv. The player pawn is never moved. Routes may show places a player has not
 -- reached, so the first run asks for a confirm and a shield hides the world while the flyover runs.
--- Start with the Benchmark row in Video settings or Config.StartKey, which also aborts. Config.RecordKey records
--- a waypoint to routes.txt. Agents can write request.txt.
+-- Start with the Benchmark row in Video settings or request.txt. Escape aborts. No other key is bound unless
+-- Config.StartKey (also aborts) or Config.RecordKey (records a waypoint to routes.txt) is set.
 local C = require("SNMASCommon")
 local ROOT, Config, N = C.Init("SNMAS_Benchmark")
 local UEHelpers, log, try = C.UEHelpers, C.log, C.try
@@ -652,8 +652,8 @@ end))
 local wasStart, wasRecord = false, false
 local function Poll()
     local _, pc = C.PlayerObjects()
-    local startDown = C.KeyDown(pc, Config.StartKey)
-    local recordDown = C.KeyDown(pc, Config.RecordKey)
+    local startDown = Config.StartKey and C.KeyDown(pc, Config.StartKey) or false
+    local recordDown = Config.RecordKey and C.KeyDown(pc, Config.RecordKey) or false
     if bench and CancelRequested(pc) then Stop("cancelled") end
     if startDown and not wasStart then
         if bench then Stop("aborted") else Request() end
@@ -696,4 +696,4 @@ LoopInGameThreadWithDelay(Config.PollMs, function()
     local ok, err = pcall(Poll)
     if not ok then log("error: %s", tostring(err)) Stop("stopped after an error", C.Colors.Red) end
 end)
-log("loaded (%s start and abort, %s record, Video settings row, request.txt)", Config.StartKey, Config.RecordKey)
+log("loaded (keys: %s start and abort, %s record, Video settings row, request.txt)", Config.StartKey or "none", Config.RecordKey or "none")
