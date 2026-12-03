@@ -4,27 +4,27 @@ UE4SS Lua mods for [Swords 'n Magic and Stuff](https://store.steampowered.com/ap
 
 ## Mods
 
-### SNMAS_Perf
+### Performance
 
-Lowers how often distant objects update, and tunes engine settings. A busy area went from 60 to 140 FPS.
+About 2.5 times the frame rate. A busy area went from 60 FPS to 140 to 165 FPS (RTX 4080 SUPER, 4K). The game is limited by one CPU thread, not the graphics card, so the mod makes distant objects update less often and moves engine work onto other threads.
 
-### SNMAS_LoadoutScroll
+### Loadout scroll fix
 
 Stops the mouse wheel from switching loadouts while a menu is open, so the wheel only scrolls the menu.
 
-### SNMAS_LoadoutWheel
+### Loadout wheel
 
 A radial loadout wheel (hold `G`), and loadout icons in the inventory.
 
 ![Loadout wheel](docs/clips/loadoutwheel.webp)
 
-### SNMAS_UIScale
+### UI scale
 
 Interface scale for large monitors, from a slider in Options, Video.
 
 ![UI scale slider](docs/clips/uiscale.webp)
 
-### SNMAS_QuestTracker
+### Quest tracker
 
 Track more than 3 quests at once. Past 6, the tracker scrolls with `[` and `]`, which can be rebound in Options, Input.
 
@@ -32,25 +32,25 @@ Track more than 3 quests at once. Past 6, the tracker scrolls with `[` and `]`, 
 
 ![Scrolling tracker](docs/clips/questtracker-scroll.webp)
 
-### SNMAS_Benchmark
+### Benchmark
 
 A repeatable camera flyover that measures frame rate. It may show places you have not reached, so it asks first. Start it from the Video settings page, or press `End`.
 
-### SNMAS_ModManager
+### Mod manager
 
 A Mods button in the title screen's main menu. It switches mods on and off, and the change applies after a restart. Not tested in game yet.
 
-### SNMAS_Diagnostics
+### Diagnostics
 
 Off by default. Measures which objects slow the game down.
 
-### shared/SNMASCommon
+### Shared helpers
 
 Helpers the mods share.
 
 ## Install on Windows
 
-- Download `snmas-mods-<version>-with-ue4ss.zip` from [Releases](https://github.com/sethdmoore/snmas-modpack/releases) and extract the whole zip.
+- Download `snmas-mods-<version>-with-ue4ss.zip` from [Releases](https://github.com/sethdmoore/snmas-modpack/releases) and extract the whole zip. The first release is not out yet.
 - Right-click `install.ps1` and choose "Run with PowerShell".
 - Start the game.
 
