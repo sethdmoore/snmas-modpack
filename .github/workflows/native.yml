@@ -1,0 +1,43 @@
+# The DLL hash printed by the Hash step must equal native/SNMAS_Native/dlls/SHA256SUMS from a local `just native`.
+# A different value means a different zig version or changed source.
+name: native
+
+on:
+  push:
+    paths: ['native/**', '.github/workflows/native.yml']
+  pull_request:
+    paths: ['native/**', '.github/workflows/native.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ZIG_VERSION: 0.17.1
+  # From https://ziglang.org/download/index.json, entry 0.17.1, x86_64-linux.
+  ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install zig
+        run: |
+          curl -fsSLo zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
+          echo "${ZIG_SHA256}  zig.tar.xz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/zig"
+          tar -xJf zig.tar.xz -C "$RUNNER_TEMP/zig" --strip-components=1
+          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+      - name: Build
+        run: native/build.sh
+      - name: Check the build is reproducible
+        run: native/verify.sh
+      - name: Hash
+        run: cat native/SNMAS_Native/dlls/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SNMAS_Native
+          path: |
+            native/SNMAS_Native/dlls/main.dll
+            native/SNMAS_Native/dlls/SHA256SUMS
