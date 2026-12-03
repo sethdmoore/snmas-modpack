@@ -1,6 +1,8 @@
 return {
     -- Turn everything on at startup, as soon as the main menu exists. F9 still toggles.
     StartEnabled = true,
+    -- Key that turns every optimization on or off, as an Unreal key name. nil leaves it unbound.
+    ToggleKey = "F9",
     -- Show "Performance mod ON/OFF" on screen when toggling.
     ShowMessages = true,
     MessageSeconds = 3,

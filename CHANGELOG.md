@@ -5,6 +5,7 @@
 - The mods no longer take keys the game uses.
   - UI scale: PageUp, PageDown and the reset key are unbound. PageUp and PageDown move the game's camera height again. The Options slider still works.
   - Benchmark: End is unbound. Start it from the Video settings page, or set `StartKey` in its `config.lua`.
+  - Performance: F9 stays the default. Set `ToggleKey` in its `config.lua` to another key, or to `nil` for none.
 - The README lists the known co-op problems in 0.1.4.
 - `docs/developer-notes.md` explains each problem the mods fix, with the fix to make in the game's own project.
 

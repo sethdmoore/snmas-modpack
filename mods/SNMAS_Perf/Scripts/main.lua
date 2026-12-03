@@ -571,9 +571,9 @@ local function PressF9()
     local ok, err = pcall(SetAll, not opt.on)
     if not ok then log("error: %s", tostring(err)) end
 end
-RegisterKeyBind(Key.F9, C.OnGameThread(PressF9))
+if Config.ToggleKey and Key[Config.ToggleKey] then RegisterKeyBind(Key[Config.ToggleKey], C.OnGameThread(PressF9)) end
 LoopInGameThreadWithDelay(100, function()
-    local down = C.KeyDown(UEHelpers.GetPlayerController(), "F9")
+    local down = Config.ToggleKey and C.KeyDown(UEHelpers.GetPlayerController(), Config.ToggleKey)
     if down and not f9WasDown then PressF9() end
     f9WasDown = down
 end)
@@ -581,4 +581,4 @@ end)
 -- Thousands of short-lived object wrappers make full garbage collections pause the game.
 collectgarbage("generational")
 
-log("loaded from %s (F9 toggle all)", ROOT)
+log("loaded from %s (%s toggle all)", ROOT, Config.ToggleKey or "no key")
