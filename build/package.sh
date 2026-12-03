@@ -43,6 +43,7 @@ for dir in "$REPO"/mods/SNMAS_*/; do
     name=$(basename "$dir")
     # Dev-only, never shipped.
     [ "$name" = SNMAS_TestDriver ] && continue
+    [ "$name" = SNMAS_ProfilerOverlay ] && continue
     [ -z "$ONLY" ] || [[ "$ONLY" == *",$name,"* ]] || continue
     mkdir -p "$WIN64/ue4ss/Mods/$name"
     # Only what UE4SS loads. Probes, saves, backups and the pak sources stay out.

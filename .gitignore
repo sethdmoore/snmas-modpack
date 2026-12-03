@@ -15,3 +15,6 @@ mods/SNMAS_TestDriver/cmd.txt
 mods/SNMAS_TestDriver/result.txt
 native/SNMAS_Native/dlls/
 mods/SNMAS_LoadoutWheel/loadout-icons.txt
+mods/SNMAS_ProfilerOverlay/stats.txt
+mods/SNMAS_ProfilerOverlay/stats.tmp
+mods/SNMAS_ProfilerOverlay/profile.on

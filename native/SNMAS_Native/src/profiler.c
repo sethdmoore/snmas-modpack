@@ -16,9 +16,11 @@
 #include <string.h>
 #include <wchar.h>
 #include "snmas.h"
+#include "scan.h"
 
 enum { K_ACTOR_TICK, K_COMP_TICK, K_PROCESS_EVENT, K_BP_FUNCTION, K_COUNT };
 static const wchar_t *const kKindName[K_COUNT] = { L"ActorTick", L"CompTick", L"ProcessEvent", L"BPFunction" };
+static const char *const kKindNarrow[K_COUNT] = { "ActorTick", "CompTick", "ProcessEvent", "BPFunction" };
 static const wchar_t *const kHookName[K_COUNT] = { L"hook_actor_tick", L"hook_component_tick", L"hook_process_event", L"hook_process_internal" };
 
 // UObjectBase: vptr, flags, index, ClassPrivate, NamePrivate, OuterPrivate.
@@ -80,6 +82,20 @@ typedef struct { uintptr_t key; int kind; uint64_t calls, incl, self; wchar_t na
 static Entry g_tab[MAX_ENTRIES];
 static long g_dropped;
 static uint64_t g_child;
+
+// Overlay mode (native.cfg overlay = 1). The hooks stay installed, but time nothing until SNMAS_ProfilerOverlay
+// creates profile.on. Every second the numbers go to stats.txt in that mod's folder, written to a temp file and renamed.
+static int g_overlay;
+static volatile LONG g_active;
+static char g_flag_path[MAX_PATH], g_stats_path[MAX_PATH], g_stats_tmp[MAX_PATH];
+static uint64_t g_over_ticks, g_over_calls, g_qpc_cost, g_frame_cost_ticks;
+static uint64_t g_frame_last, g_win_start, g_next_second, g_seq;
+static double g_frame_worst_ms;
+static uint64_t g_frames, g_updates, g_gfc_last, g_gfc_seen;
+static ThreadTimeAddrs g_tt;
+static const volatile uint64_t *g_gfc;
+typedef struct { double sum, max; uint64_t n; } Stat;
+static Stat g_stat_game, g_stat_render, g_stat_gpu, g_stat_rhi;
 
 static inline uint64_t Now(void)
 {
@@ -178,11 +194,13 @@ static inline void Record(int kind, uintptr_t key, uint64_t t0, uint64_t saved_c
     g_child = saved_child + incl;
     Entry *e = Lookup(kind, key);
     if (e) { e->calls++; e->incl += incl; e->self += self; }
+    g_over_ticks += Now() - t1;
+    g_over_calls++;
 }
 
 static inline int OnGameThread(int kind)
 {
-    if (!g_on[kind]) return 0;
+    if (!g_on[kind] || !g_active) return 0;
     DWORD tid = GetCurrentThreadId();
     if (!g_tid && kind == K_ACTOR_TICK) InterlockedCompareExchange(&g_tid, (LONG)tid, 0);
     return (DWORD)g_tid == tid;
@@ -279,7 +297,7 @@ static void HookActorTick(void *self, float dt, int tt, int th, void *ev)
         SweepFunctions();
         g_next_sweep = now + (uint64_t)g_freq.QuadPart * (uint64_t)g_sweep_seconds;
     }
-    if (now >= g_next_report) Report(now);
+    if (!g_overlay && now >= g_next_report) Report(now);
 }
 
 static void HookCompTick(void *self, float dt, int tt, int th, void *ev)
@@ -476,7 +494,8 @@ static void LoadConfig(HMODULE self, int enabled[K_COUNT])
         char key[128];
         int v;
         if (sscanf(line, "%127[a-z_] = %d", key, &v) != 2) continue;
-        if (!strcmp(key, "report_seconds") && v > 0) g_report_seconds = v;
+        if (!strcmp(key, "overlay")) g_overlay = v != 0;
+        else if (!strcmp(key, "report_seconds") && v > 0) g_report_seconds = v;
         else if (!strcmp(key, "bp_start_delay_seconds") && v >= 0) g_bp_delay_seconds = v;
         else if (!strcmp(key, "sweep_interval_seconds") && v > 0) g_sweep_seconds = v;
         else if (!strcmp(key, "top") && v > 0) g_top = v;
@@ -488,6 +507,168 @@ static void LoadConfig(HMODULE self, int enabled[K_COUNT])
     }
     fclose(f);
     Log(L"[SNMAS_Native] config read from %hs", path);
+}
+
+
+// Overlay support ---------------------------------------------------------------------------------------------
+
+#define OVERLAY_ROWS 8
+
+static double TicksToMs(uint64_t t) { return (double)t * 1000.0 / (double)g_freq.QuadPart; }
+
+static void Accumulate(Stat *s, const volatile uint32_t *p)
+{
+    if (!p) return;
+    double ms = TicksToMs(*p);
+    // A value above a second is a stale or wrong address, not a frame time.
+    if (ms > 1000.0) return;
+    s->sum += ms;
+    if (ms > s->max) s->max = ms;
+    s->n++;
+}
+
+static void FindThreadTimes(void)
+{
+    __try {
+        void *fn = g_findobject(NULL, NULL, L"/Script/Engine.KismetSystemLibrary:GetFrameCount", 0, NULL);
+        GetFuncPtrFn get_func = (GetFuncPtrFn)GetProcAddress(g_ue4ss, "?GetFuncPtr@UFunction@Unreal@RC@@QEAAP6AXPEAVUObject@23@AEAUFFrame@23@PEAX@ZXZ");
+        if (!fn || !get_func) { Log(L"[SNMAS_Native] overlay: GetFrameCount not found, no thread times"); return; }
+        const uint8_t *thunk = (const uint8_t *)get_func(fn);
+        if (!thunk || !InText((uint64_t)(uintptr_t)thunk)) { Log(L"[SNMAS_Native] overlay: GetFrameCount thunk is not in .text, no thread times"); return; }
+        const uint8_t *gfc = Scan_FrameCounter(thunk, g_text_lo, g_text_hi);
+        if (!gfc) { Log(L"[SNMAS_Native] overlay: GFrameCounter not found behind the thunk, no thread times"); return; }
+        g_gfc = (const volatile uint64_t *)gfc;
+        uint64_t t0 = Now();
+        int ok = Scan_ThreadTimes(g_text_lo, g_text_hi, gfc, &g_tt);
+        Log(L"[SNMAS_Native] overlay: GFrameCounter %p, scan %.0f ms, game %p render %p rhi %p gpu %p%ls", gfc,
+            TicksToMs(Now() - t0), g_tt.game, g_tt.render, g_tt.rhi, g_tt.gpu, ok ? L"" : L" (not found)");
+        if (!ok) memset(&g_tt, 0, sizeof g_tt);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(L"[SNMAS_Native] overlay: thread time scan faulted");
+        memset(&g_tt, 0, sizeof g_tt);
+        g_gfc = NULL;
+    }
+}
+
+static void ResetWindow(uint64_t now)
+{
+    for (size_t i = 0; i < MAX_ENTRIES; i++) g_tab[i].calls = g_tab[i].incl = g_tab[i].self = 0;
+    Stat z = { 0 };
+    g_stat_game = g_stat_render = g_stat_gpu = g_stat_rhi = z;
+    g_over_ticks = g_over_calls = g_frame_cost_ticks = 0;
+    g_frames = g_updates = 0;
+    g_frame_worst_ms = 0;
+    g_win_start = now;
+    g_gfc_last = g_gfc ? *g_gfc : 0;
+}
+
+static void WriteStats(uint64_t now)
+{
+    double window = (double)(now - g_win_start) / (double)g_freq.QuadPart;
+    if (window <= 0.01) return;
+    double to_ms = 1000.0 / (double)g_freq.QuadPart;
+    Entry *top[OVERLAY_ROWS] = { 0 };
+    int nt = 0;
+    long entries = 0;
+    for (size_t i = 0; i < MAX_ENTRIES; i++) {
+        Entry *e = &g_tab[i];
+        if (e->calls == 0) continue;
+        entries++;
+        int at = nt;
+        while (at > 0 && top[at - 1]->self < e->self) at--;
+        if (at >= OVERLAY_ROWS) continue;
+        int last = nt < OVERLAY_ROWS ? nt : OVERLAY_ROWS - 1;
+        for (int j = last; j > at; j--) top[j] = top[j - 1];
+        top[at] = e;
+        if (nt < OVERLAY_ROWS) nt++;
+    }
+    uint64_t frames = g_gfc ? (*g_gfc - g_gfc_last) : g_updates;
+    double fps = frames / window;
+    double over_ms = TicksToMs(g_over_ticks + g_over_calls * g_qpc_cost + g_frame_cost_ticks);
+    FILE *f = fopen(g_stats_tmp, "wb");
+    if (!f) return;
+    fprintf(f, "v=1\nseq=%llu\nwindow=%.3f\nfps=%.2f\nframes=%llu\nupdates=%llu\nframe_avg_ms=%.3f\nframe_worst_ms=%.3f\n",
+        (unsigned long long)++g_seq, window, fps, (unsigned long long)frames, (unsigned long long)g_updates,
+        frames ? window * 1000.0 / (double)frames : 0.0, g_frame_worst_ms);
+    const struct { const char *n; Stat *s; const void *addr; } th[4] = {
+        { "game", &g_stat_game, g_tt.game }, { "render", &g_stat_render, g_tt.render },
+        { "gpu", &g_stat_gpu, g_tt.gpu }, { "rhi", &g_stat_rhi, g_tt.rhi } };
+    for (int i = 0; i < 4; i++) {
+        if (th[i].addr && th[i].s->n) fprintf(f, "%s_ms=%.3f\n%s_max_ms=%.3f\n", th[i].n, th[i].s->sum / (double)th[i].s->n, th[i].n, th[i].s->max);
+    }
+    fprintf(f, "cost_ms_s=%.3f\nentries=%ld\ndropped=%ld\nhooks=%d%d%d%d\n", over_ms / window, entries, g_dropped,
+        (int)g_on[K_ACTOR_TICK], (int)g_on[K_COMP_TICK], (int)g_on[K_PROCESS_EVENT], (int)g_on[K_BP_FUNCTION]);
+    for (int i = 0; i < nt; i++) {
+        char name[NAME_CHARS * 3];
+        WideCharToMultiByte(CP_UTF8, 0, top[i]->name, -1, name, sizeof name, NULL, NULL);
+        for (char *c = name; *c; c++) if (*c == '\t' || *c == '\n' || *c == '\r') *c = ' ';
+        fprintf(f, "row\t%s\t%s\t%.3f\t%.1f\n", kKindNarrow[top[i]->kind], name, (double)top[i]->self * to_ms / window,
+            (double)top[i]->calls / window);
+    }
+    fclose(f);
+    MoveFileExA(g_stats_tmp, g_stats_path, MOVEFILE_REPLACE_EXISTING);
+}
+
+// Called once per frame from UE4SS's on_update, on the game thread.
+void Prof_Frame(void)
+{
+    if (!g_overlay) return;
+    uint64_t now = Now();
+    // on_update can run more than once per rendered frame, so a frame is only counted when GFrameCounter moved.
+    uint64_t gfc = g_gfc ? *g_gfc : 0;
+    int new_frame = !g_gfc || gfc != g_gfc_seen;
+    if (g_gfc) g_gfc_seen = gfc;
+    if (g_active) {
+        g_updates++;
+        if (g_frame_last && new_frame) {
+            double ms = TicksToMs(now - g_frame_last);
+            if (ms > g_frame_worst_ms) g_frame_worst_ms = ms;
+            Accumulate(&g_stat_game, g_tt.game ? (const volatile uint32_t *)g_tt.game : NULL);
+            Accumulate(&g_stat_render, g_tt.render ? (const volatile uint32_t *)g_tt.render : NULL);
+            Accumulate(&g_stat_gpu, g_tt.gpu ? (const volatile uint32_t *)g_tt.gpu : NULL);
+            Accumulate(&g_stat_rhi, g_tt.rhi ? (const volatile uint32_t *)g_tt.rhi : NULL);
+        }
+    }
+    if (new_frame) g_frame_last = now;
+    if (now < g_next_second) return;
+    g_next_second = now + (uint64_t)g_freq.QuadPart;
+    int want = GetFileAttributesA(g_flag_path) != INVALID_FILE_ATTRIBUTES;
+    if (want && !g_active) {
+        ResetWindow(now);
+        g_frame_last = 0;
+        InterlockedExchange(&g_active, 1);
+        Log(L"[SNMAS_Native] overlay on, profiler timing starts");
+    } else if (!want && g_active) {
+        InterlockedExchange(&g_active, 0);
+        DeleteFileA(g_stats_path);
+        Log(L"[SNMAS_Native] overlay off, profiler timing stopped");
+    }
+    if (!g_active) return;
+    WriteStats(now);
+    uint64_t end = Now();
+    ResetWindow(end);
+    g_frame_cost_ticks = end - now;
+}
+
+static void SetupOverlay(HMODULE self)
+{
+    char dir[MAX_PATH];
+    if (!GetModuleFileNameA(self, dir, MAX_PATH)) { g_overlay = 0; return; }
+    char *slash = strrchr(dir, '\\');
+    if (!slash) { g_overlay = 0; return; }
+    // dlls\main.dll sits in Mods\SNMAS_Native, so the overlay mod is two levels up and across.
+    strcpy(slash, "\\..\\..\\SNMAS_ProfilerOverlay\\");
+    snprintf(g_flag_path, MAX_PATH, "%sprofile.on", dir);
+    snprintf(g_stats_path, MAX_PATH, "%sstats.txt", dir);
+    snprintf(g_stats_tmp, MAX_PATH, "%sstats.tmp", dir);
+    DeleteFileA(g_flag_path);
+    DeleteFileA(g_stats_path);
+    // A QueryPerformanceCounter call is inside every timed span, so its cost is added to the overhead estimate.
+    uint64_t a = Now(), b = a;
+    for (int i = 0; i < 2000; i++) b = Now();
+    g_qpc_cost = (b - a) / 2000;
+    FindThreadTimes();
+    Log(L"[SNMAS_Native] overlay mode: hooks time nothing until %hs exists, QPC call %.0f ns", g_flag_path, TicksToMs(g_qpc_cost) * 1e6);
 }
 
 static void *FindFn(const char *sym, const wchar_t *what)
@@ -518,6 +699,7 @@ int Prof_Install(HMODULE ue4ss, HMODULE self)
     int enabled[K_COUNT] = { 1, 1, 1, 1 };
     LoadConfig(self, enabled);
     QueryPerformanceFrequency(&g_freq);
+    InterlockedExchange(&g_active, g_overlay ? 0 : 1);
     {
         uint8_t *base = (uint8_t *)GetModuleHandleA(NULL);
         IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
@@ -610,7 +792,9 @@ int Prof_Install(HMODULE ue4ss, HMODULE self)
     if (!enabled[K_BP_FUNCTION]) Log(L"[SNMAS_Native] %ls disabled by config", kHookName[K_BP_FUNCTION]);
     else g_bp_pending = 1;
 
+    if (g_overlay) SetupOverlay(self);
     uint64_t now = Now();
+    g_win_start = g_next_second = now;
     g_window_start = now;
     g_next_report = now + (uint64_t)g_freq.QuadPart * (uint64_t)g_report_seconds;
     g_next_sweep = now + (uint64_t)g_freq.QuadPart * 3;

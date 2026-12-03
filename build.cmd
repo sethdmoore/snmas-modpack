@@ -32,6 +32,7 @@ exit /b %errorlevel%
 
 :stage
 if /i "%~1"=="SNMAS_TestDriver" exit /b 0
+if /i "%~1"=="SNMAS_ProfilerOverlay" exit /b 0
 xcopy /e /i /q /y "mods\%~1\Scripts" "%MODS_OUT%\%~1\Scripts" >nul || exit /b 1
 set "ON=1"
 if /i "%~1"=="SNMAS_Diagnostics" set "ON=0"
