@@ -32,7 +32,16 @@ local function ViewportSize(pc)
     return tonumber(v(x)), tonumber(v(y))
 end
 
+local WalkPath
 local function Resolve(spec)
+    -- Class#N.Prop.Prop follows object properties from an instance, such as BP_PlayerController_C#2.Pawn.
+    local base, path = spec:match("^([%w_]+#%d+)%.([%w_%.]+)$")
+    if base then
+        local o = Resolve(base)
+        local v = o and WalkPath(o, path)
+        if type(v) == "userdata" and try(function() return v:IsValid() end) then return v end
+        return nil
+    end
     -- Class~text picks the live (transient) instance whose full name contains text.
     local c2, text = spec:match("^([%w_]+)~(.+)$")
     if c2 then
@@ -192,7 +201,7 @@ local function Field(v, name)
     return nil
 end
 
-local function WalkPath(v, path)
+function WalkPath(v, path)
     for part in path:gmatch("[^%.]+") do
         local name, idx = part:match("^(.-)%[(%d+)%]$")
         if part == "?" then
