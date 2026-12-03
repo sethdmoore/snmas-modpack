@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds dist/snmas-mods-<version>.zip: install.ps1 and uninstall.ps1 at the top, everything else in snmas-mods/.
+# Builds dist/snmas-mods-<version>.zip: install and uninstall (.cmd and .ps1) at the top, everything else in snmas-mods/.
 #   --ue4ss <UE4SS_v4.0.0.zip>   bundles the official UE4SS zip unmodified. Its sha256 must match UE4SS_SHA256.
 #   --quest-pak <pak>            bundles a delta that rebuilds the quest limit pak from the player's own game pak.
 #                                No game bytes ship. Needs SNMAS_GAME_DIR, and REPAK if repak is not on PATH.
@@ -33,7 +33,7 @@ PAYLOAD=$STAGE/snmas-mods
 WIN64=$PAYLOAD/Win64
 mkdir -p "$WIN64/ue4ss/Mods"
 
-cp "$REPO/windows/install.ps1" "$REPO/windows/uninstall.ps1" "$STAGE/"
+cp "$REPO/windows/install.cmd" "$REPO/windows/install.ps1" "$REPO/windows/uninstall.cmd" "$REPO/windows/uninstall.ps1" "$STAGE/"
 cp -r "$REPO/mods/shared" "$WIN64/ue4ss/Mods/"
 LINES=""
 for dir in "$REPO"/mods/SNMAS_*/; do

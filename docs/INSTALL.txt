@@ -1,10 +1,11 @@
 SNMAS mods for Swords 'n Magic and Stuff
 
 Windows
-1. Extract the whole zip
-2. Right-click install.ps1 and choose "Run with PowerShell"
-3. Start the game.
-To remove the mods, right-click uninstall.ps1 and choose "Run with PowerShell".
+1. Extract the whole zip anywhere, for example Downloads. The installer finds the game itself.
+2. Close the game. The installer stops without changing anything while the game runs.
+3. Double-click install.cmd. If Windows shows "Windows protected your PC", click "More info", then "Run anyway".
+4. It finds the game through Steam, or asks you to pick the game folder. Then start the game.
+To remove the mods, close the game and double-click uninstall.cmd.
 
 Linux (Steam with Proton), or installing by hand
 1. A zip named "with-ue4ss" holds UE4SS_v4.0.0.zip, the official release unmodified (sha256 251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45).

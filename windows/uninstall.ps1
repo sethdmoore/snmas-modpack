@@ -1,6 +1,6 @@
 # uninstall.ps1: undoes what install.ps1 did for the SNMAS mods.
 #
-# How to run: right-click this file and choose "Run with PowerShell".
+# How to run: double-click uninstall.cmd next to this file.
 #
 # What it does, in order. Each step prints its name as it runs.
 #   1. Checks that the game is closed.

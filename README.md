@@ -50,9 +50,11 @@ Helpers the mods share.
 
 ## Install on Windows
 
-- Download `snmas-mods-<version>-with-ue4ss.zip` from [Releases](https://github.com/sethdmoore/snmas-modpack/releases) and extract the whole zip.
-- Right-click `install.ps1` and choose "Run with PowerShell".
-- Start the game.
+1. Download `snmas-mods-<version>-with-ue4ss.zip` from [Releases](https://github.com/sethdmoore/snmas-modpack/releases).
+2. Extract the whole zip anywhere, for example Downloads. The installer finds the game itself.
+3. Close the game. The installer stops without changing anything while the game runs.
+4. Double-click `install.cmd`. If Windows shows "Windows protected your PC", click "More info", then "Run anyway".
+5. It finds the game through Steam, or asks you to pick the game folder. Then start the game.
 
 ## Install on Linux
 
@@ -66,7 +68,7 @@ Helpers the mods share.
 
 ## Uninstall
 
-- Windows: right-click `uninstall.ps1` and choose "Run with PowerShell". It undoes only what the install changed.
+- Windows: close the game, then double-click `uninstall.cmd`. It undoes only what the install changed.
 - Linux: see "Uninstall by hand" in `docs/INSTALL.txt`.
 
 ## Co-op

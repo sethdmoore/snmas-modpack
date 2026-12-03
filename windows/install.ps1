@@ -1,7 +1,7 @@
 # install.ps1: installs the SNMAS mods for Swords 'n Magic and Stuff.
 #
-# How to run: right-click this file and choose "Run with PowerShell".
-# How to undo: right-click uninstall.ps1 (next to this file) and choose "Run with PowerShell".
+# How to run: double-click install.cmd next to this file.
+# How to undo: double-click uninstall.cmd.
 #
 # What it does, in order. Each step prints its name as it runs.
 #   1. Checks that the game is closed.
@@ -456,5 +456,5 @@ Say ""
 Say "Done."
 Say "  Start the game. ""Performance mod ON"" shows at the main menu. F9 turns it on and off."
 Say "  Backups and the record of changes: $BackupFolder"
-Say "  To undo everything: right-click uninstall.ps1 and choose ""Run with PowerShell""."
+Say "  To undo everything: close the game and double-click uninstall.cmd."
 Finish 0
