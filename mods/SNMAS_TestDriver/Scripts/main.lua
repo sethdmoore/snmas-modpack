@@ -227,6 +227,10 @@ function handlers.get(_, w)
     if not (obj and path) then return "usage: get <object> <path>" end
     local v = WalkPath(obj, path)
     if v == nil then return "nil" end
+    if type(v) == "userdata" then
+        local full = try(function() return v:GetFullName() end)
+        if type(full) == "string" then return full end
+    end
     if type(v) ~= "number" and type(v) ~= "string" and try(function() return v:ToString() end) then return v:ToString() end
     return P.FormatOut(v)
 end
@@ -262,6 +266,54 @@ function handlers.sig(_, w)
         end
     end)
     return name .. "(" .. table.concat(parts, ", ") .. ")"
+end
+-- press <object> [Delegate]: broadcasts a button's click delegate (default OnClicked), the same path a mouse click runs.
+function handlers.press(_, w)
+    local obj = Resolve(w[1] or "")
+    if not obj then return "no such object" end
+    local ok, err = pcall(function() obj[w[2] or "OnClicked"]:Broadcast() end)
+    return ok and "ok" or ("error " .. tostring(err))
+end
+-- Menu buttons are UI_Button_C wrappers (they own an OnClicked dispatcher) or plain UMG Buttons (CharacterSlot NavButton).
+-- A match is a visible, live widget whose name or BTNText contains the query, case blind.
+local BUTTON_CLASSES = { "UI_Button_C", "Button" }
+local function ButtonLabel(o)
+    local t = try(function() return o.BTNText:GetText():ToString() end)
+    if t == nil then t = try(function() return o.BTNText:ToString() end) end
+    return t or ""
+end
+local function FindButtons(query)
+    local found, q = {}, (query or ""):lower()
+    for _, cls in ipairs(BUTTON_CLASSES) do
+        for _, o in ipairs(try(FindAllOf, cls) or {}) do
+            local name = try(function() return o:GetFullName() end) or ""
+            local label = ButtonLabel(o)
+            local shown = try(function() return o:IsVisible() end)
+            if o:IsValid() and shown ~= false and not name:find("Default__", 1, true)
+                and (q == "" or name:lower():find(q, 1, true) or label:lower():find(q, 1, true)) then
+                found[#found + 1] = { obj = o, name = name:match("([^%.:]+)$") or name, owner = name:match("([%w_]+)%.WidgetTree[%w_]*%.") or "", label = label, cls = cls }
+            end
+        end
+    end
+    return found
+end
+-- buttons [text]: lists visible menu buttons, as the pressbtn index, class, owning widget, widget name and BTNText.
+function handlers.buttons(_, w)
+    local out = {}
+    for i, b in ipairs(FindButtons(w[1])) do
+        out[#out + 1] = string.format("#%d %s owner=%s name=%s text=%s", i, b.cls, b.owner, b.name, b.label)
+    end
+    return #out > 0 and table.concat(out, " | ") or "none"
+end
+-- pressbtn <text> [n]: runs the nth (default 1) visible button's click, the same dispatcher a mouse click ends in.
+function handlers.pressbtn(_, w)
+    local list = FindButtons(w[1])
+    local b = list[tonumber(w[2]) or 1]
+    if not b then return "no visible button matching " .. tostring(w[1]) end
+    -- UE4SS cannot read the wrapper's own OnClicked dispatcher, but its inner Button OnPressed runs it.
+    local ok, err = pcall(function() b.obj.OnClicked:Broadcast() end)
+    if not ok and b.cls == "UI_Button_C" then ok, err = pcall(function() b.obj.Button.OnPressed:Broadcast() end) end
+    return ok and ("ok " .. b.cls .. " " .. b.name) or ("error " .. tostring(err))
 end
 function handlers.wait(_, w) return { wait = math.ceil((tonumber(w[1]) or 0) / Config.PollMs) } end
 

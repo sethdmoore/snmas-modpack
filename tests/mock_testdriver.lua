@@ -113,5 +113,21 @@ eq(r4:find("sig Thing#1 Move -> Move(Name:NameProperty, Result:BoolProperty[out]
 eq(r4:find("sig Thing#1 Nope -> no function Nope", 1, true) ~= nil, true, "sig unknown function")
 eq(r4:find("sig -> usage: sig", 1, true) ~= nil, true, "sig usage")
 
+local pressed = {}
+local function button(name, label)
+    return { IsValid = function() return true end, IsVisible = function() return true end, BTNText = { ToString = function() return label end },
+        GetFullName = function() return "UI_Button_C /Engine/Transient.NewsPopup_C_1.WidgetTree_0." .. name end,
+        OnClicked = { Broadcast = function() pressed[#pressed + 1] = name end } }
+end
+local btns = { button("Continue", "CONTINUE"), button("BTN_SP", "Play") }
+local oldFind = FindAllOf
+function FindAllOf(cls) if cls == "UI_Button_C" then return btns end return oldFind(cls) end
+send("id 9\nbuttons\npressbtn continue\npressbtn nothing\npressbtn play 1\n")
+loop() while not results():find("done 9", 1, true) do loop() end
+local r9 = results()
+eq(r9:find("buttons -> #1 UI_Button_C owner=NewsPopup_C_1 name=Continue text=CONTINUE | #2", 1, true) ~= nil, true, "buttons list")
+eq(pressed[1], "Continue", "pressbtn by text") eq(pressed[2], "BTN_SP", "pressbtn by label")
+eq(r9:find("pressbtn nothing -> no visible button", 1, true) ~= nil, true, "pressbtn no match")
+
 os.remove(MOD .. "/cmd.txt") os.remove(MOD .. "/result.txt")
 print(checks .. " checks passed")
