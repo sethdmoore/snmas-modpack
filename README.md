@@ -36,8 +36,6 @@ Track more than 3 quests at once. Past 6, the tracker scrolls with `[` and `]`, 
 
 A repeatable camera flyover that measures frame rate. It may show places you have not reached, so it asks first. Start it from the Video settings page, or press `End`.
 
-![Benchmark flyover](docs/clips/benchmark.webp)
-
 ### SNMAS_ModManager
 
 A Mods button in the title screen's main menu. It switches mods on and off, and the change applies after a restart. Not tested in game yet.
