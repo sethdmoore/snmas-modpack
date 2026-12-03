@@ -1,5 +1,5 @@
 -- Game names SNMAS_Diagnostics depends on. The format is described in shared/SNMASCommon/names.lua.
--- _config lists the config.lua fields that hold game names, so `make verify` checks those too.
+-- _config lists the config.lua fields that hold game names, so `just verify` checks those too.
 return {
     FogPackage = {
         kind = "asset", name = "/Game/FX/VFX/FogGradients/Materials/MI_Fog_Ghost",

@@ -89,13 +89,14 @@ Helpers the mods share.
 ## Develop
 
 - `docs/developer-notes.md` explains each problem the mods fix, with the fix to make in the game's own project.
-- `make lint test` checks syntax and runs the mods against mock game objects.
-- `make verify` checks every game name the mods use against the installed game, and suggests close matches after a game update. Set `SNMAS_GAME_DIR` to the game folder that holds `SNM2020/`, and `REPAK` to a [repak](https://github.com/trumank/repak) binary if it is not on PATH.
+- `just lint test` checks syntax and runs the mods against mock game objects.
+- `just verify` checks every game name the mods use against the installed game, and suggests close matches after a game update. Set `SNMAS_GAME_DIR` to the game folder that holds `SNM2020/`, and `REPAK` to a [repak](https://github.com/trumank/repak) binary if it is not on PATH.
 - Each mod lists its game names in `Scripts/names.lua`. Code reads names from there, so one place holds every dependency.
-- `make pak` builds the quest limit pak from your own game files. It never ships in the zip. `QUEST_PAK=1` ships a delta of it instead, which holds no game bytes. `installer.ps1` or `QuestPak/apply-quest-pak.py` rebuilds the pak from the player's own game pak and checks sha256 on both ends.
-- `make dist` builds `dist/snmas-mods-<version>.zip`, with `install.cmd` and `uninstall.cmd` at the top, and the PowerShell scripts they run inside `snmas-mods/`. Add `UE4SS_ZIP=<UE4SS_v4.0.0.zip>` to bundle the UE4SS zip, `QUEST_PAK=1` to bundle the quest delta, and `MODS=SNMAS_Perf,SNMAS_LoadoutScroll` to ship only those mods.
+- `just pak` builds the quest limit pak from your own game files. It never ships in the zip. `QUEST_PAK=1` ships a delta of it instead, which holds no game bytes. `installer.ps1` or `QuestPak/apply-quest-pak.py` rebuilds the pak from the player's own game pak and checks sha256 on both ends.
+- `just dist` builds `dist/snmas-mods-<version>.zip`, with `install.cmd` and `uninstall.cmd` at the top, and the PowerShell scripts they run inside `snmas-mods/`. Add `UE4SS_ZIP=<UE4SS_v4.0.0.zip>` to bundle the UE4SS zip, `QUEST_PAK=1` to bundle the quest delta, and `MODS=SNMAS_Perf,SNMAS_LoadoutScroll` to ship only those mods.
+- `just` lists every recipe. Windows without just: `build.cmd install` installs this checkout's mods, and `build.cmd native` builds the DLL with zig. `just windows-cmd` regenerates it, and `just lint` fails if it is stale.
 - `mods/SNMAS_TestDriver` is dev-only and never ships. It runs scripted input and checks from `cmd.txt` for agents. Copy it into the game's `Mods/` by hand, then drive it with `tools/drive.sh`.
-- `make install-dev` links the repo's mods and pak into the game, and `make uninstall-dev` removes the links. With `EnableAutoReloadingLuaMods = 1` in `UE4SS-settings.ini`, edits reload in game.
+- `just install-dev` links the repo's mods and pak into the game, and `just uninstall-dev` removes the links. With `EnableAutoReloadingLuaMods = 1` in `UE4SS-settings.ini`, edits reload in game.
 
 ## License
 

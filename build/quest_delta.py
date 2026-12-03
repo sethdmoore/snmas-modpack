@@ -1,4 +1,4 @@
-# Turns the quest limit pak that `make pak` built into a delta that holds no game bytes. The pak stores each
+# Turns the quest limit pak that `just pak` built into a delta that holds no game bytes. The pak stores each
 # asset uncompressed, so its data is the player's own game asset with a few bytes changed. The delta is the pak
 # with those data regions zeroed (the template), plus a manifest saying where in the game's pak each region
 # comes from, its sha256, and the few changed bytes. The installer puts the regions back from the player's own

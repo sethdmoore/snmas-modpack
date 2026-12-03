@@ -1,4 +1,4 @@
--- Game names SNMASCommon depends on. After a game update, run `make verify` to find the ones that changed.
+-- Game names SNMASCommon depends on. After a game update, run `just verify` to find the ones that changed.
 -- kind: asset, class, widget, function, property, engine, cvar, tag, text or bytecode. asset: the package the name
 -- lives in. object: the export or name to look up when it differs from the last part of name. how: how the
 -- mod finds it in game.

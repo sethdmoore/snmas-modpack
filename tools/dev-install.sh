@@ -70,7 +70,7 @@ case "$MODE" in
         if [ -f "$REPO/dist/pak/$PAK_NAME" ]; then
             link "$REPO/dist/pak/$PAK_NAME" "$PAKS/$PAK_NAME" || true
         else
-            echo "no $PAK_NAME built yet, run make pak to include it"
+            echo "no $PAK_NAME built yet, run just pak to include it"
         fi
         ;;
     uninstall)

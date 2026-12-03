@@ -9,7 +9,7 @@ local function ModRoot()
 end
 local ROOT = ModRoot()
 local Config = dofile(ROOT .. "/Scripts/config.lua")
--- Every game name this mod depends on, checked against the game files by `make verify`.
+-- Every game name this mod depends on, checked against the game files by `just verify`.
 local N = dofile(ROOT .. "/Scripts/names.lua")
 local SAVE_FILE = ROOT .. "/uiscale.txt"
 

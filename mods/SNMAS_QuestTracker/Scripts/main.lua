@@ -10,7 +10,7 @@ local function ModRoot()
 end
 local ROOT = ModRoot()
 local Config = dofile(ROOT .. "/Scripts/config.lua")
--- Every game name this mod depends on. `make verify` checks them against an installed game.
+-- Every game name this mod depends on. `just verify` checks them against an installed game.
 local Names = dofile(ROOT .. "/Scripts/names.lua")
 local function N(key) return Names[key].name end
 local function Prefix(key) return "^" .. N(key):gsub("%p", "%%%0") end
