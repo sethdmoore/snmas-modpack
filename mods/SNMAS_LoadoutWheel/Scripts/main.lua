@@ -250,7 +250,9 @@ end
 -- Each slot holds a list of chords, { key = "One", shift = true, ctrl = false, alt = false }.
 local function DefaultSlots()
     local t = {}
-    for i, k in ipairs(Config.SlotKeys) do t[i] = { { key = k, shift = Config.SlotDefaultShift, ctrl = false, alt = false } } end
+    for i, k in ipairs(Config.SlotKeys) do
+        t[i] = Config.SlotBindByDefault and { { key = k, shift = Config.SlotDefaultShift, ctrl = false, alt = false } } or {}
+    end
     return t
 end
 local keys = { wheel = { Config.WheelDefaultKey }, picker = { Config.PickerDefaultKey }, slots = DefaultSlots() }
@@ -266,7 +268,7 @@ local function RegisterActions()
         end)
         log("action %s default %s %s", a[1], a[2], ok and "registered" or ("failed: " .. tostring(err)))
     end
-    for i, k in ipairs(Config.SlotKeys) do
+    for i, k in ipairs(Config.SlotBindByDefault and Config.SlotKeys or {}) do
         local ok, err = pcall(function()
             settings:AddActionMapping({ ActionName = FName(Config.SlotAction .. i), bShift = Config.SlotDefaultShift == true,
                 bCtrl = false, bAlt = false, bCmd = false, Key = { KeyName = FName(k) } }, true)

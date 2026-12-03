@@ -306,9 +306,8 @@ package.path = "mods/shared/SNMASCommon/?.lua;" .. package.path
 -- Load -------------------------------------------------------------------------------------------------------
 local ok, err = pcall(dofile, MOD .. "/Scripts/main.lua")
 check(ok, "mod loads " .. tostring(err or ""))
-check(#inputSettings.added == 11 and inputSettings.added[1] == "LoadoutWheel=G" and inputSettings.added[2] == "LoadoutIconPicker=B"
-    and inputSettings.added[3] == "LoadoutSlot1=One" and inputSettings.added[11] == "LoadoutSlot9=Nine",
-    "both actions registered with default keys")
+check(#inputSettings.added == 2 and inputSettings.added[1] == "LoadoutWheel=G" and inputSettings.added[2] == "LoadoutIconPicker=B",
+    "wheel and picker registered with default keys, loadout slots left unbound")
 
 tick() -- startup: finds the controller, starts polling and the settings rows loop
 tick()
@@ -577,6 +576,20 @@ do
         tick(2)
     end
     comp.CurrentLoadout = 2
+    chord({ "LeftShift", "One" })
+    check(#changed == before, "Shift+1 does nothing while the slots are unbound")
+    -- The player binds Shift+1 to Shift+9 on the Input page
+    local bound = { table.unpack(mappings) }
+    local names = { "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine" }
+    for i, k in ipairs(names) do
+        bound[#bound + 1] = { ActionName = Str("LoadoutSlot" .. i), bShift = true, bCtrl = false, bAlt = false, Key = { KeyName = Str(k) } }
+    end
+    mappings = bound
+    pc.PlayerInput.ActionMappings = Arr(mappings)
+    local realClock = os.clock
+    os.clock = function() return realClock() + 4 end
+    tick()
+    os.clock = realClock
     chord({ "Two" })
     check(#changed == before, "a plain number key does not switch loadouts")
     chord({ "LeftShift", "One" })
@@ -597,11 +610,12 @@ do
     chord({ "LeftShift", "LeftControl", "One" })
     check(#changed == before + 2, "extra modifiers do not match Shift+1")
     -- Rebinding: slot 3 becomes Ctrl+F, read from the mappings like the wheel keys
-    local rebound = { table.unpack(mappings) }
+    local rebound = {}
+    for _, m in ipairs(mappings) do if m.ActionName:ToString() ~= "LoadoutSlot3" then rebound[#rebound + 1] = m end end
     rebound[#rebound + 1] = { ActionName = Str("LoadoutSlot3"), bShift = false, bCtrl = true, bAlt = false, Key = { KeyName = Str("F") } }
     pc.PlayerInput.ActionMappings = Arr(rebound)
     local realClock2 = os.clock
-    os.clock = function() return realClock2() + 4 end
+    os.clock = function() return realClock2() + 8 end
     tick()
     os.clock = realClock2
     chord({ "LeftControl", "F" })

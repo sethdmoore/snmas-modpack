@@ -64,8 +64,8 @@ Read from the cooked Blueprints (build 1.10.2.1). Function parameters come from 
 
 ## Loadout slot keys
 
-- `LoadoutSlot1` to `LoadoutSlot9` switch to the loadout at that position. The defaults are Shift+1 to Shift+9. Each shows on the Input page as "Loadout 1" to "Loadout 9", through the game's own rebind control.
+- `LoadoutSlot1` to `LoadoutSlot9` switch to the loadout at that position. They start unbound. Each shows on the Input page as "Loadout 1" to "Loadout 9", through the game's own rebind control, where the player picks a key. `SlotBindByDefault = true` in `config.lua` binds Shift+1 to Shift+9 instead.
 - The mod polls the keys, so it also sees the test driver's fake keys. A key press counts once, and Shift, Ctrl and Alt must match the binding exactly.
 - A slot with no loadout, or the loadout that is already active, does nothing.
-- Conflicts in `DefaultInput.ini`: the number keys are the game's `Hotbar 1` to `Hotbar 9` with no modifier set, and Unreal treats an unset modifier as "any", so Shift+1 also presses Hotbar 1. `LeftShift` is also the game's `Dodge`, so pressing Shift dodges. Rebind a slot to Ctrl or Alt plus a number if that gets in the way. Nothing else in the file uses Shift, Ctrl or Alt with 1 to 9.
+- Conflicts in `DefaultInput.ini`: the number keys are the game's `Hotbar 1` to `Hotbar 9` with no modifier set, and Unreal treats an unset modifier as "any", so Shift+1 also presses Hotbar 1. `LeftShift` is also the game's `Dodge`, so pressing Shift dodges. That is why the slots start unbound. Nothing else in the file uses Shift, Ctrl or Alt with 1 to 9.
 - To check in game: the rebind control keeps the Shift modifier when it is rebound.

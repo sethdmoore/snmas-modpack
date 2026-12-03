@@ -9,11 +9,12 @@ return {
     PickerDefaultKey = "B",
 
     -- One action per loadout slot, "LoadoutSlot1" to "LoadoutSlot9", that switches to that loadout. They show up on the
-    -- Input settings page as "Loadout 1" to "Loadout 9" and can be rebound there. The defaults are Shift plus the number
-    -- row. Both the number key and Shift also drive the game's own Hotbar and Dodge, see docs/loadout-wheel.md.
+    -- Input settings page as "Loadout 1" to "Loadout 9", unbound, for the player to bind there. SlotBindByDefault = true
+    -- binds Shift plus the number row instead, which also drives the game's own Hotbar and Dodge, see docs/loadout-wheel.md.
     SlotAction = "LoadoutSlot",
     SlotLabel = "Loadout ",
     SlotKeys = { "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine" },
+    SlotBindByDefault = false,
     SlotDefaultShift = true,
 
     -- How often the bound keys are checked while the wheel is closed, and while it or the picker is open.
