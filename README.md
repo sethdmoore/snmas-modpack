@@ -48,6 +48,14 @@ Off by default. Measures which objects slow the game down. A developer tool, not
 
 Helpers the mods share.
 
+## Is this safe?
+
+- The mods are plain-text Lua scripts. Every line is readable in `mods/`.
+- The only program in the zip is UE4SS v4.0.0, the mod loader, unmodified from its [official release](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0). The installer refuses a copy whose sha256 differs.
+- The installer is a readable PowerShell script, `windows/install.ps1`. It downloads nothing. It changes only the game folder, plus the game's settings file if you say yes to the optional step.
+- Each release has `SHA256SUMS` and its signature `SHA256SUMS.asc`, made with the same key that signs the commits here, which GitHub marks Verified. The public key is at https://github.com/sethdmoore.gpg.
+- To check a download on Windows, run `Get-FileHash .\snmas-mods-<version>-with-ue4ss.zip` in PowerShell, and compare the hash with `SHA256SUMS`.
+
 ## Install on Windows
 
 1. Download `snmas-mods-<version>-with-ue4ss.zip` from [Releases](https://github.com/sethdmoore/snmas-modpack/releases).
