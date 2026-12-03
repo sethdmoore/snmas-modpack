@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds dist/snmas-mods-<version>.zip: install and uninstall (.cmd and .ps1) at the top, everything else in snmas-mods/.
+# Builds dist/snmas-mods-<version>.zip: install.cmd and uninstall.cmd at the top, everything else (with the PowerShell scripts they run) in snmas-mods/
 #   --ue4ss <UE4SS_v4.0.0.zip>   bundles the official UE4SS zip unmodified. Its sha256 must match UE4SS_SHA256.
 #   --quest-pak <pak>            bundles a delta that rebuilds the quest limit pak from the player's own game pak.
 #                                No game bytes ship. Needs SNMAS_GAME_DIR, and REPAK if repak is not on PATH.
@@ -18,7 +18,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# sha256 of UE4SS_v4.0.0.zip, from the GitHub release. install.ps1 pins the same value.
+# sha256 of UE4SS_v4.0.0.zip, from the GitHub release. installer.ps1 pins the same value.
 UE4SS_SHA256=251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45
 UE4SS_NAME=UE4SS_v4.0.0.zip
 if [ -n "$UE4SS_ZIP" ]; then
@@ -33,7 +33,8 @@ PAYLOAD=$STAGE/snmas-mods
 WIN64=$PAYLOAD/Win64
 mkdir -p "$WIN64/ue4ss/Mods"
 
-cp "$REPO/windows/install.cmd" "$REPO/windows/install.ps1" "$REPO/windows/uninstall.cmd" "$REPO/windows/uninstall.ps1" "$STAGE/"
+cp "$REPO/windows/install.cmd" "$REPO/windows/uninstall.cmd" "$STAGE/"
+cp "$REPO/windows/installer.ps1" "$REPO/windows/uninstaller.ps1" "$PAYLOAD/"
 cp -r "$REPO/mods/shared" "$WIN64/ue4ss/Mods/"
 LINES=""
 for dir in "$REPO"/mods/SNMAS_*/; do

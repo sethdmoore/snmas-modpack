@@ -14,7 +14,7 @@ all: lint test
 lint:
 	$(LUAC) -p $(LUA_FILES)
 	@echo "lint: $(words $(LUA_FILES)) files ok"
-	tools/check-ps1.sh windows/install.ps1 windows/uninstall.ps1
+	tools/check-ps1.sh windows/installer.ps1 windows/uninstaller.ps1
 
 test:
 	tests/run.sh

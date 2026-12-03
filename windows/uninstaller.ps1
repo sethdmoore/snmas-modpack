@@ -1,12 +1,12 @@
-# uninstall.ps1: undoes what install.ps1 did for the SNMAS mods.
+# uninstaller.ps1: undoes what installer.ps1 did for the SNMAS mods.
 #
 # How to run: double-click uninstall.cmd next to this file.
 #
 # What it does, in order. Each step prints its name as it runs.
 #   1. Checks that the game is closed.
-#   2. Finds the game, the same way install.ps1 does.
+#   2. Finds the game, the same way installer.ps1 does.
 #   3. Checks that Windows allows changes to the game folder. It never asks for admin rights.
-#      Then it reads the record install.ps1 left in the game folder, and undoes each change in it:
+#      Then it reads the record installer.ps1 left in the game folder, and undoes each change in it:
 #      removes the files it added, puts back the files it replaced, removes its lines from mods.txt,
 #      and sets the Engine.ini settings back to what they were.
 #      Last, it deletes the backup folder, since everything in it is back in place.

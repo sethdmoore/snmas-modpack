@@ -1,4 +1,4 @@
-# install.ps1: installs the SNMAS mods for Swords 'n Magic and Stuff.
+# installer.ps1: installs the SNMAS mods for Swords 'n Magic and Stuff.
 #
 # How to run: double-click install.cmd next to this file.
 # How to undo: double-click uninstall.cmd.
@@ -10,7 +10,7 @@
 #   4. Decides whether UE4SS (the mod loader) is needed, and asks about the optional Engine.ini settings.
 #   5. Checks that Windows allows changes to the game folder. It never asks for admin rights.
 #   6. Backs up every file it is about to change into a dated folder inside the game folder, then copies
-#      UE4SS if needed and the mods. Every change goes into a record, so uninstall.ps1 can undo exactly those.
+#      UE4SS if needed and the mods. Every change goes into a record, so uninstaller.ps1 can undo exactly those.
 #   7. Only if you said yes: adds faster loading and texture settings to the game's Engine.ini.
 # It downloads nothing and changes nothing outside the game folder and Engine.ini.
 
@@ -75,8 +75,8 @@ if (-not $Yes) {
     Read-Host "Press Enter to install, or close this window to cancel" | Out-Null
 }
 
-# The mod files sit in the "snmas-mods" folder next to this script.
-$Payload = Join-Path $PSScriptRoot "snmas-mods"
+# This script sits inside the "snmas-mods" folder, next to the mod files.
+$Payload = $PSScriptRoot
 if (-not (Test-Path -LiteralPath (Join-Path $Payload "Win64"))) {
     Stop-Install "The folder 'snmas-mods' is missing next to install.cmd. Extract the whole zip, then run install.cmd again."
 }
@@ -251,7 +251,7 @@ $BackupFolder = Join-Path $BackupRoot $stamp
 New-Item -ItemType Directory -Path $BackupFolder -Force | Out-Null
 Say "  Backups go to $BackupFolder"
 
-# The record lists every change, for uninstall.ps1.
+# The record lists every change, for uninstaller.ps1.
 $record = [ordered]@{
     installedAt = $stamp
     gameFolder = $GameFolder
@@ -264,7 +264,7 @@ $recordFile = Join-Path $BackupFolder "install-record.json"
 # Saves the record. Runs after every change, so even a failed install can be undone.
 function Save-Record { $record | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $recordFile -Encoding UTF8 }
 
-# Creates a folder and its parents, noting each new one so uninstall.ps1 can remove it again.
+# Creates a folder and its parents, noting each new one so uninstaller.ps1 can remove it again.
 function New-Folder([string]$folder) {
     if (Test-Path -LiteralPath $folder) { return }
     New-Folder (Split-Path $folder)
@@ -294,7 +294,7 @@ Save-Record
 try {
     if (-not $ue4ssInstalled) {
         # Expand-Archive needs an empty folder to write into. Each file then goes through Install-File,
-        # so uninstall.ps1 can undo UE4SS too.
+        # so uninstaller.ps1 can undo UE4SS too.
         $extract = Join-Path ([System.IO.Path]::GetTempPath()) ("snmas-ue4ss-" + $stamp)
         Expand-Archive -LiteralPath $Ue4ssZip -DestinationPath $extract -Force
         foreach ($file in (Get-ChildItem -LiteralPath $extract -Recurse -File)) {
@@ -323,7 +323,7 @@ try {
     # which has to stay last. The file's own line endings are kept.
     $wanted = Get-Content -LiteralPath (Join-Path $Payload "mods.txt.add")
     if (-not (Test-Path -LiteralPath $ModsList)) {
-        # An installed UE4SS without a mods.txt. Start an empty one, noted so uninstall.ps1 removes it.
+        # An installed UE4SS without a mods.txt. Start an empty one, noted so uninstaller.ps1 removes it.
         [System.IO.File]::WriteAllText($ModsList, "")
         $record.files += [ordered]@{ path = $ModsList; action = "created"; backup = "" }
         Save-Record
@@ -441,7 +441,7 @@ try {
         # The section ends where the next [section] starts.
         $end = $lines.Count
         for ($i = $start + 1; $i -lt $lines.Count; $i++) { if ($lines[$i].Trim().StartsWith("[")) { $end = $i; break } }
-        # Change a key that is already there, or add it. Note what each key held before, for uninstall.ps1.
+        # Change a key that is already there, or add it. Note what each key held before, for uninstaller.ps1.
         $previous = [ordered]@{}
         foreach ($pair in $settings) {
             $key = $pair[0]; $value = $pair[1]

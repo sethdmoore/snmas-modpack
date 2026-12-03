@@ -52,7 +52,7 @@ Helpers the mods share.
 
 - The mods are plain-text Lua scripts. Every line is readable in `mods/`.
 - The only program in the zip is UE4SS v4.0.0, the mod loader, unmodified from its [official release](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0). The installer refuses a copy whose sha256 differs.
-- The installer is a readable PowerShell script, `windows/install.ps1`. It downloads nothing. It changes only the game folder, plus the game's settings file if you say yes to the optional step.
+- The installer is a readable PowerShell script, `windows/installer.ps1`. It downloads nothing. It changes only the game folder, plus the game's settings file if you say yes to the optional step.
 - Each release has `SHA256SUMS` and its signature `SHA256SUMS.asc`, made with the same key that signs the commits here, which GitHub marks Verified. The public key is at https://github.com/sethdmoore.gpg.
 - To check a download on Windows, run `Get-FileHash .\snmas-mods-<version>-with-ue4ss.zip` in PowerShell, and compare the hash with `SHA256SUMS`.
 
@@ -66,7 +66,7 @@ Helpers the mods share.
 
 ## Install on Linux
 
-- Use the same zip as on Windows. `install.ps1` does not run on Linux, so follow `docs/INSTALL.txt` (it ships in the zip) to copy `snmas-mods/Win64` into the game's `SNM2020/Binaries/Win64`.
+- Use the same zip as on Windows. `install.cmd` does not run on Linux, so follow `docs/INSTALL.txt` (it ships in the zip) to copy `snmas-mods/Win64` into the game's `SNM2020/Binaries/Win64`.
 - In Steam, open the game's Properties and set the launch option to `WINEDLLOVERRIDES="dwmapi=n,b" %command%`.
 
 ## Turn a mod off
@@ -89,13 +89,13 @@ Helpers the mods share.
 - `make lint test` checks syntax and runs the mods against mock game objects.
 - `make verify` checks every game name the mods use against the installed game, and suggests close matches after a game update. Set `SNMAS_GAME_DIR` to the game folder that holds `SNM2020/`, and `REPAK` to a [repak](https://github.com/trumank/repak) binary if it is not on PATH.
 - Each mod lists its game names in `Scripts/names.lua`. Code reads names from there, so one place holds every dependency.
-- `make pak` builds the quest limit pak from your own game files. It never ships in the zip. `QUEST_PAK=1` ships a delta of it instead, which holds no game bytes. `install.ps1` or `QuestPak/apply-quest-pak.py` rebuilds the pak from the player's own game pak and checks sha256 on both ends.
-- `make dist` builds `dist/snmas-mods-<version>.zip`, with `install.ps1` and `uninstall.ps1` at the top. Add `UE4SS_ZIP=<UE4SS_v4.0.0.zip>` to bundle the UE4SS zip, `QUEST_PAK=1` to bundle the quest delta, and `MODS=SNMAS_Perf,SNMAS_LoadoutScroll` to ship only those mods.
+- `make pak` builds the quest limit pak from your own game files. It never ships in the zip. `QUEST_PAK=1` ships a delta of it instead, which holds no game bytes. `installer.ps1` or `QuestPak/apply-quest-pak.py` rebuilds the pak from the player's own game pak and checks sha256 on both ends.
+- `make dist` builds `dist/snmas-mods-<version>.zip`, with `install.cmd` and `uninstall.cmd` at the top, and the PowerShell scripts they run inside `snmas-mods/`. Add `UE4SS_ZIP=<UE4SS_v4.0.0.zip>` to bundle the UE4SS zip, `QUEST_PAK=1` to bundle the quest delta, and `MODS=SNMAS_Perf,SNMAS_LoadoutScroll` to ship only those mods.
 - `mods/SNMAS_TestDriver` is dev-only and never ships. It runs scripted input and checks from `cmd.txt` for agents. Copy it into the game's `Mods/` by hand, then drive it with `tools/drive.sh`.
 - `make install-dev` links the repo's mods and pak into the game, and `make uninstall-dev` removes the links. With `EnableAutoReloadingLuaMods = 1` in `UE4SS-settings.ini`, edits reload in game.
 
 ## License
 
 - `SPDX-License-Identifier: 0BSD`, see `LICENSE`.
-- The `with-ue4ss` zip bundles [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS), which is MIT licensed, as `UE4SS_v4.0.0.zip` with the official release's sha256 `251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45`. `UE4SS-LICENSE` ships next to it, as MIT requires. Check the zip with `Get-FileHash -Algorithm SHA256` on Windows or `sha256sum` on Linux. `build/package.sh` and `install.ps1` both refuse a different hash.
+- The `with-ue4ss` zip bundles [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS), which is MIT licensed, as `UE4SS_v4.0.0.zip` with the official release's sha256 `251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45`. `UE4SS-LICENSE` ships next to it, as MIT requires. Check the zip with `Get-FileHash -Algorithm SHA256` on Windows or `sha256sum` on Linux. `build/package.sh` and `installer.ps1` both refuse a different hash.
 - With `EnableAutoReloadingLuaMods = 1` in `UE4SS-settings.ini`, a mod reloads in game when its `Scripts` folder changes.
