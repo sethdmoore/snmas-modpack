@@ -1,5 +1,4 @@
 -- Game names SNMAS_ModManager depends on. The format is described in shared/SNMASCommon/names.lua.
-local STYLED = "/Game/UI/OptionsMenu/StyledAutoSettings/StyledRadioButton"
 return {
     MenuClass = {
         kind = "class", name = "CharacterSelect_Main_C", asset = "/Game/UI/Menu/CharacterSelect/CharacterSelect_Main",
@@ -36,17 +35,20 @@ return {
     SettingRowLabel = { kind = "property", name = "Label", asset = "/Game/UI/OptionsMenu/SettingRow", how = "FText variable on a settings row" },
     SettingRowMinWidth = { kind = "property", name = "MinDesiredWidth", asset = "/Game/UI/OptionsMenu/SettingRow", how = "row variable that sets the control column's width" },
     SettingRowContent = { kind = "property", name = "SettingContent", asset = "/Game/UI/OptionsMenu/SettingRow", how = "NamedSlot variable that holds the row's control" },
-    RadioButtonClass = {
-        kind = "class", name = STYLED .. ".StyledRadioButton_C", asset = STYLED,
-        how = "the OFF and ON options of each row",
+    CheckBoxClass = { kind = "engine", name = "/Script/UMG.CheckBox", how = "StaticConstructObject, the on/off box of each row" },
+    OptionsPageClass = {
+        kind = "class", name = "/Game/UI/OptionsMenu/Pages/GameplaySettingsPage.GameplaySettingsPage_C",
+        asset = "/Game/UI/OptionsMenu/Pages/GameplaySettingsPage",
+        how = "the Gameplay options page class, loaded with LoadAsset when needed. Its widget tree holds the checkbox whose look is copied",
     },
-    RadioButton = { kind = "property", name = "MainButton", asset = STYLED, how = "the Button inside a styled radio button, polled for clicks" },
-    RadioSetLabel = { kind = "engine", name = "SetLabel", how = "AutoSettings radio button function, sets an option's text" },
-    RadioSetSelected = { kind = "engine", name = "SetSelected", how = "AutoSettings radio button function, draws an option as the selected one" },
-    RadioLabelText = { kind = "widget", name = "LabelText", asset = STYLED, how = "TextBlock inside a styled radio button" },
-    RadioLabel = { kind = "engine", name = "Label", how = "FText variable on a styled radio button, a fallback for SetLabel. Its parent class is in the AutoSettings plugin" },
+    OptionsPageCheckBox = {
+        kind = "widget", name = "ArachnCheckbox", asset = "/Game/UI/OptionsMenu/Pages/GameplaySettingsPage",
+        how = "the page's checkbox, found by StaticFindObject as <page class>:WidgetTree.<name>. Only its WidgetStyle is read",
+    },
+    CheckBoxStyle = { kind = "engine", name = "WidgetStyle", how = "CheckBox style variable, copied from the options page checkbox" },
+    CheckBoxIsChecked = { kind = "engine", name = "IsChecked", how = "CheckBox function, polled to read the state" },
+    CheckBoxSetChecked = { kind = "engine", name = "SetIsChecked", how = "CheckBox function, draws the stored state" },
     ButtonIsPressed = { kind = "engine", name = "IsPressed", how = "Button function, polled to read a click" },
     WidgetIsHovered = { kind = "engine", name = "IsHovered", how = "Widget function, polled with the mouse button" },
-    HorizontalBoxClass = { kind = "engine", name = "/Script/UMG.HorizontalBox", how = "StaticConstructObject, holds the OFF and ON options of a row" },
     WidgetBlueprintLibrary = { kind = "engine", name = "/Script/UMG.Default__WidgetBlueprintLibrary", how = "creates widgets" },
 }

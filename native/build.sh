@@ -18,10 +18,10 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 
 # -g0 keeps debug info out. The prefix map covers anything that still names the checkout. The source list is fixed, not a glob.
-SOURCES=(SNMAS_Native/src/main.c SNMAS_Native/src/profiler.c)
+SOURCES=(SNMAS_Native/src/main.c SNMAS_Native/src/profiler.c SNMAS_Native/src/update.c)
 zig cc -target x86_64-windows-gnu -O2 -g0 -shared -Wall -Wextra -Werror=date-time -fms-extensions \
     -ffile-prefix-map="$ROOT"=. -fno-ident \
-    -o "$OUT/main.dll" "${SOURCES[@]}"
+    -o "$OUT/main.dll" "${SOURCES[@]}" -lwinhttp
 rm -f "$OUT"/main.lib "$OUT"/main.pdb
 # lld fills timestamps and a build id from a hash that varies with the checkout path.
 python3 -I normalize_pe.py "$OUT/main.dll"

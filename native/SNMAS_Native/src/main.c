@@ -83,6 +83,7 @@ __declspec(dllexport) void *start_mod(void)
 
     obj[0] = g_vtable_copy;
     Log(L"[SNMAS_Native] loaded");
+    Update_Start(g_self);
     return obj;
 }
 

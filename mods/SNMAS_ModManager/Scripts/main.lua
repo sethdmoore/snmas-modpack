@@ -6,6 +6,7 @@ local C = require("SNMASCommon")
 local ROOT, Config, N = C.Init("ModManager")
 local UEHelpers = C.UEHelpers
 local ModsTxt = dofile(ROOT .. "/Scripts/modstxt.lua")
+local Update = dofile(ROOT .. "/Scripts/update.lua")
 local Radio = dofile(ROOT .. "/../shared/SNMASCommon/RadioRow.lua")
 local T = Radio.Toolkit(N, C)
 local MODS_FILE = ROOT .. "/../mods.txt"
@@ -17,6 +18,7 @@ local function Str(v) return v and (try(function() return v:ToString() end) or (
 
 local VISIBLE, COLLAPSED, SELF_HIT_TEST_INVISIBLE = 0, 1, 4
 local SHARED_PAGE = "ModManagerPage"
+local TEST_CLICK = "SNMAS.test.click" -- set by the dev-only test driver, see SNMAS_TestDriver
 local mods = ModsTxt.List(Config.Mods, Config.Hidden)
 
 local function LoadClass(path, asset)
@@ -85,13 +87,29 @@ local function InsertAt(parent, idx, widget)
 end
 
 local menus = {} -- address of a live main menu -> { menu, button }
+local latest = nil -- tag of a newer mod pack release, once the update check finds one
+local UPDATE_FILE = ROOT .. "/update-check.json"
+
+local function ButtonLabel()
+    return latest and Config.UpdateButtonLabel or Config.MenuButtonLabel
+end
+local function RefreshLabels()
+    for _, e in pairs(menus) do
+        if Valid(e.button) then SetButtonLabel(e.button, ButtonLabel()) end
+    end
+end
 
 -- True while the button is pressed.
 local function ButtonDown(btn)
     if not (Valid(btn) and Radio.AllVisible(btn)) then return false end
     local inner = try(function() return btn[N.MenuButtonInner.name] end)
     if not Valid(inner) then return false end
-    return try(function() return inner[N.ButtonIsPressed.name](inner) end) == true
+    if try(function() return inner[N.ButtonIsPressed.name](inner) end) == true then return true end
+    if C.LoadShared(TEST_CLICK) == "1" and try(function() return inner[N.WidgetIsHovered.name](inner) end) == true then
+        C.SaveShared(TEST_CLICK, "")
+        return true
+    end
+    return false
 end
 
 local function NewMenuButton(anchor, label)
@@ -120,18 +138,20 @@ local function AddMenuButton(menu)
         if Valid(c) and c ~= anchor and T.Name(c:GetClass()) == N.MenuButtonClass.name then
             local tb = TextOf(c)
             local text = tb and try(function() return tb:GetText():ToString() end)
-            if text == Config.MenuButtonLabel then pcall(function() c:RemoveFromParent() end) end
+            if text == Config.MenuButtonLabel or text == Config.UpdateButtonLabel then
+                pcall(function() c:RemoveFromParent() end)
+            end
         end
     end
     local layout = Layout(anchor)
-    local btn = NewMenuButton(anchor, Config.MenuButtonLabel)
+    local btn = NewMenuButton(anchor, ButtonLabel())
     if not btn then log("could not create the Mods button") return end
     local idx = try(function() return parent:GetChildIndex(anchor) end) or 0
     if not InsertAt(parent, idx, btn) then log("could not insert the Mods button") return end
     ApplyLayout(btn, layout)
     menus[key] = { menu = menu, button = btn, wasDown = false }
     log("added the Mods button to %s", T.Name(menu))
-    ExecuteInGameThreadAfterFrames(5, function() if Valid(btn) then SetButtonLabel(btn, Config.MenuButtonLabel) end end)
+    ExecuteInGameThreadAfterFrames(5, function() if Valid(btn) then SetButtonLabel(btn, ButtonLabel()) end end)
 end
 
 local function ScanMenus()
@@ -142,7 +162,7 @@ end
 
 -- Mods page ------------------------------------------------------------------------------------------------
 
-local page = nil -- { host, back, rows = { { mod, buttons, group } }, note, state, baseline, escWasDown, backWasDown, menuButton }
+local page = nil -- { host, back, rows = { { mod, box } }, note, state, baseline, escWasDown, backWasDown, menuButton }
 local baseline = {} -- the state of each mod when the game started, to know when a restart is due
 
 local function NewWidget(className, host)
@@ -180,9 +200,8 @@ local function ShowNote(text)
     pcall(function() page.note:SetText(FText(text or "")) end)
 end
 
-local function OnChoice(mod, i)
+local function OnChoice(mod, on)
     if not page then return end
-    local on = i == 2
     local text = ModsTxt.Read(MODS_FILE)
     if not text then ShowNote("Could not read mods.txt") log("cannot read %s", MODS_FILE) return end
     local ok, err = ModsTxt.Write(MODS_FILE, ModsTxt.Set(text, mod.name, on))
@@ -198,11 +217,13 @@ local function OpenPage(menuButton)
     if not text then log("cannot read %s", MODS_FILE) return end
     local hostClass = LoadClass(N.HostClass.name, N.HostClass.asset)
     local rowClass = LoadClass(N.SettingRowClass.name, N.SettingRowClass.asset)
-    local radioClass = LoadClass(N.RadioButtonClass.name, N.RadioButtonClass.asset)
-    local boxClass = StaticFindObject(N.HorizontalBoxClass.name)
+    local pageClass = LoadClass(N.OptionsPageClass.name, N.OptionsPageClass.asset)
+    local styleSource = Valid(pageClass) and StaticFindObject(N.OptionsPageClass.name .. ":WidgetTree." .. N.OptionsPageCheckBox.name)
+    local style = Valid(styleSource) and try(function() return styleSource[N.CheckBoxStyle.name] end)
+    if not style then log("the game's checkbox style was not found, the boxes keep the engine default") end
     local backClass = menuButton and menuButton:GetClass()
     local host = hostClass and Create(hostClass)
-    if not (host and rowClass and radioClass and Valid(boxClass) and Valid(backClass)) then log("could not build the Mods page") return end
+    if not (host and rowClass and Valid(backClass)) then log("could not build the Mods page") return end
     local tree = try(function() return host.WidgetTree end)
     local canvas = Valid(tree) and try(function() return StaticConstructObject(StaticFindObject("/Script/UMG.CanvasPanel"), tree) end)
     if not (Valid(canvas) and pcall(function() tree.RootWidget = canvas end)) then log("could not build the Mods page canvas") return end
@@ -227,31 +248,18 @@ local function OpenPage(menuButton)
         p.state[m.name] = on
         if baseline[m.name] == nil then baseline[m.name] = on end
         local row = Create(rowClass)
-        local content = row and StaticConstructObject(boxClass, row)
+        local cb = row and NewWidget("CheckBox", host)
         local slotC = row and try(function() return row[N.SettingRowContent.name] end)
-        if not (row and Valid(content) and Valid(slotC)) then ClosePage() log("could not build the row for %s", m.name) return end
+        if not (row and cb and Valid(slotC)) then ClosePage() log("could not build the row for %s", m.name) return end
         T.SetRowLabel(row, (m.name:gsub("^SNMAS_", "")))
         T.SetMinWidth(row, Config.RowMinWidth)
-        local buttons = {}
-        for i, label in ipairs({ "OFF", "ON" }) do
-            local b = Create(radioClass)
-            if not b then ClosePage() log("could not build a choice for %s", m.name) return end
-            pcall(function() content:AddChildToHorizontalBox(b) end)
-            T.SetButtonText(b, label)
-            buttons[i] = b
-        end
-        pcall(function() slotC:SetContent(content) end)
+        if style then pcall(function() cb[N.CheckBoxStyle.name] = style end) end
+        pcall(function() cb[N.CheckBoxSetChecked.name](cb, on) end)
+        pcall(function() slotC:SetContent(cb) end)
         pcall(function() box:AddChildToVerticalBox(row) end)
         local desc = MakeText(host, m.text, 16)
         if desc then pcall(function() box:AddChildToVerticalBox(desc) end) end
-        local group = Radio.ChoiceGroup({
-            count = 2,
-            isDown = function(i) return T.IsDown(buttons[i]) end,
-            selected = function() return p.state[m.name] and 2 or 1 end,
-            onChoice = function(i) OnChoice(m, i) end,
-            apply = function(i, isOn) T.SetSelected(buttons[i], isOn) end,
-        })
-        p.rows[#p.rows + 1] = { mod = m, buttons = buttons, group = group }
+        p.rows[#p.rows + 1] = { mod = m, box = cb }
     end
     p.note = MakeText(host, "", 22)
     if p.note then pcall(function() box:AddChildToVerticalBox(p.note) end) end
@@ -260,23 +268,29 @@ local function OpenPage(menuButton)
     pcall(function() host:AddToViewport(100) end)
     pcall(function() ModRef:SetSharedVariable(SHARED_PAGE, host) end)
     ShowNote(RestartDue() and Config.RestartNote or "")
-    local function redraw()
-        if page ~= p then return end
-        for _, r in ipairs(p.rows) do
-            for i, label in ipairs({ "OFF", "ON" }) do T.SetButtonText(r.buttons[i], label) end
-            r.group.Refresh()
-        end
-    end
-    redraw()
-    ExecuteInGameThreadAfterFrames(1, redraw)
-    ExecuteInGameThreadAfterFrames(30, redraw)
     log("Mods page opened with %d mods", #p.rows)
+end
+
+-- Reads the checkbox. The game toggles it on a click, so a difference from the stored state is a click. The test
+-- driver's click flag toggles the box under the mouse instead, since a fake mouse cannot press a CheckBox.
+local function PollRow(p, r)
+    local cb = r.box
+    if not Valid(cb) then return end
+    local checked = try(function() return cb[N.CheckBoxIsChecked.name](cb) end)
+    if checked == nil then return end
+    if C.LoadShared(TEST_CLICK) == "1" and Radio.AllVisible(cb)
+        and try(function() return cb[N.WidgetIsHovered.name](cb) end) == true then
+        C.SaveShared(TEST_CLICK, "")
+        checked = not checked
+        pcall(function() cb[N.CheckBoxSetChecked.name](cb, checked) end)
+    end
+    if checked ~= p.state[r.mod.name] then OnChoice(r.mod, checked) end
 end
 
 local function PollPage()
     local p = page
     if not Valid(p.host) or not Radio.AllVisible(p.menuButton) then ClosePage() return end
-    for _, r in ipairs(p.rows) do r.group.Poll() end
+    for _, r in ipairs(p.rows) do PollRow(p, r) end
     local esc = C.KeyDown(UEHelpers.GetPlayerController(), "Escape")
     local backDown = p.back and ButtonDown(p.back) or false
     if (p.escWasDown == false and esc) or (p.backWasDown and not backDown) then ClosePage() return end
@@ -298,6 +312,37 @@ end
 
 -- Startup --------------------------------------------------------------------------------------------------
 
+-- Update check. SNMAS_Native does the HTTP request and writes update-check.json. This waits for that file on
+-- UE4SS's async thread, so the game thread never waits on the network. SNMAS_Native deletes any old file when it
+-- loads, which happens before this mod starts, so this must not delete the file itself.
+
+local function AnnounceUpdate(tag)
+    latest = tag
+    RefreshLabels()
+    C.ShowMessage(string.format(Config.UpdateMessage, tag, Config.Version), C.Colors.Yellow)
+end
+
+local function CheckForUpdate()
+    local text = ModsTxt.Read(MODS_FILE)
+    if not (text and ModsTxt.State(text, "SNMAS_Native") == true) then
+        log("the update check needs SNMAS_Native, which is not enabled in mods.txt, skipping")
+        return
+    end
+    local waited = 0
+    local function Poll()
+        local tag = Update.TagName(Update.Read(UPDATE_FILE))
+        if tag then
+            if Update.Newer(tag, Config.Version) then
+                ExecuteInGameThread(function() pcall(AnnounceUpdate, tag) end)
+            end
+            return
+        end
+        waited = waited + 1
+        if waited < Config.UpdateCheckSeconds then ExecuteWithDelay(1000, Poll) end
+    end
+    ExecuteWithDelay(1000, Poll)
+end
+
 local old = try(function() return ModRef:GetSharedVariable(SHARED_PAGE) end)
 if Valid(old) then
     pcall(function() old:RemoveFromParent() end)
@@ -316,4 +361,5 @@ LoopInGameThreadWithDelay(Config.PollMs, function()
     local ok, err = pcall(Poll)
     if not ok then log("poll failed: %s", tostring(err)) end
 end)
+if Config.UpdateCheck then ExecuteWithDelay(0, function() pcall(CheckForUpdate) end) end
 log("loaded, %d mods listed", #mods)

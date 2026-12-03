@@ -17,6 +17,16 @@ return {
     PageTitle = "MODS",
     RestartNote = "Restart the game to apply",
 
+    -- Once per launch, SNMAS_Native asks GitHub for the newest mod pack release (see native.cfg). Needs SNMAS_Native on in mods.txt.
+    -- Set UpdateCheck to false to stop reading the result.
+    UpdateCheck = true,
+    UpdateCheckUrl = "https://api.github.com/repos/sethdmoore/snmas-modpack/releases?per_page=1",
+    -- Keep Version in step with the VERSION file at the repo root. The build does not copy that file.
+    Version = "0.1.4",
+    UpdateCheckSeconds = 20,
+    UpdateButtonLabel = "MODS (update recommended)",
+    UpdateMessage = "Mod pack update %s is out. You have %s.",
+
     -- Buttons are polled this often, in milliseconds, and the main menu is looked for this often, in seconds.
     PollMs = 33,
     MenuScanSeconds = 1,
@@ -24,5 +34,6 @@ return {
     -- Settings row layout in slate units.
     RowMinWidth = 420,
     PageWidth = 760,
-    ShowMessages = false,
+    -- The update notice goes through the shared on-screen message helper, which stays silent when this is false.
+    ShowMessages = true,
 }

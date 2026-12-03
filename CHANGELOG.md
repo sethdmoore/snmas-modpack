@@ -9,6 +9,8 @@
   - Performance: F9 stays the default. Set `ToggleKey` in its `config.lua` to another key, or to `nil` for none.
 - The README lists the known co-op problems in 0.1.4.
 - `docs/developer-notes.md` explains each problem the mods fix, with the fix to make in the game's own project.
+- The Mods page switches each mod with the game's own on/off checkbox.
+- The Mods button reads "MODS (update recommended)" and a notice shows once per launch when GitHub lists a newer mod pack release. The native module fetches the release list with Windows' own HTTP client, so no console window opens. Set `update_check = 0` in `SNMAS_Native/native.cfg` to turn the check off.
 
 ## 0.1.4
 
