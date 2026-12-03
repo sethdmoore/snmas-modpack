@@ -34,7 +34,7 @@ Track more than 3 quests at once. Past 6, the tracker scrolls with `[` and `]`, 
 
 ### Benchmark
 
-A repeatable camera flyover that measures frame rate. It may show places you have not reached, so it asks first. Start it from the Video settings page, or press `End`.
+A repeatable camera flyover that measures frame rate. It may show places you have not reached, so it asks first. Start it from the Video settings page. To also start it with a key, set `StartKey` in its `config.lua`.
 
 ### Mod manager
 
@@ -82,10 +82,13 @@ Helpers the mods share.
 ## Co-op
 
 - The mods change only your own game, so each player can install different mods.
-- Co-op is not tested yet.
+- Known problems in 0.1.4. Fixes are in progress.
+  - The guest sees stutter while the host has the Performance mod on. The host can press F9 to turn it off while playing together.
+  - The host's frame rate drops when the players are far apart. The host's PC runs the world around every player, on one CPU thread. Measured on the host (RTX 4080 SUPER, 4K): 104 to 121 FPS alone, 78 FPS with the guest 140 m away, 55 to 68 FPS at 200 m. Staying within about 100 m of each other helps.
 
 ## Develop
 
+- `docs/developer-notes.md` explains each problem the mods fix, with the fix to make in the game's own project.
 - `make lint test` checks syntax and runs the mods against mock game objects.
 - `make verify` checks every game name the mods use against the installed game, and suggests close matches after a game update. Set `SNMAS_GAME_DIR` to the game folder that holds `SNM2020/`, and `REPAK` to a [repak](https://github.com/trumank/repak) binary if it is not on PATH.
 - Each mod lists its game names in `Scripts/names.lua`. Code reads names from there, so one place holds every dependency.
