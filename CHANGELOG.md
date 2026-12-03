@@ -1,0 +1,32 @@
+# Changelog
+
+## Unreleased
+
+- The mods no longer take keys the game uses.
+  - UI scale: PageUp, PageDown and the reset key are unbound. PageUp and PageDown move the game's camera height again. The Options slider still works.
+  - Benchmark: End is unbound. Start it from the Video settings page, or set `StartKey` in its `config.lua`.
+- The README lists the known co-op problems in 0.1.4.
+- `docs/developer-notes.md` explains each problem the mods fix, with the fix to make in the game's own project.
+
+## 0.1.4
+
+- The zip holds only `install.cmd`, `uninstall.cmd` and the `snmas-mods` folder, so Windows no longer shows two files named "install".
+
+## 0.1.3
+
+- The README says what the download contains and how to check it against `SHA256SUMS`.
+
+## 0.1.2
+
+- The installer and uninstaller say what they will change and wait for Enter before changing anything.
+
+## 0.1.1
+
+- `install.cmd` and `uninstall.cmd` run the installer with a double-click. Windows had blocked the PowerShell script from running directly.
+
+## 0.1.0
+
+- First release: Performance, Loadout scroll fix, Loadout wheel, UI scale, Quest tracker, Benchmark.
+- Loadout slot keys have no default. Shift plus a number dodged and pressed the hotbar at the same time. Bind them in Options, Input.
+- The UI scale row shows up in Options without a mod reload.
+- The quest limit pak ships as a delta that the installer applies to the player's own game files.
