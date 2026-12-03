@@ -26,15 +26,17 @@ end
 
 -- A flat table literal such as {} or {X=1,Y=2.5,Z=-3} or {Name=abc,On=true}. Values are numbers, true, false or a
 -- bare word. Nothing is evaluated. Returns the table, or nil and a reason.
-function P.ParseTable(text)
+-- A value written n:Text is passed to fname(Text), so name and tag fields get an FName instead of a string.
+function P.ParseTable(text, fname)
     local body = text:match("^{(.*)}$")
     if not body then return nil, "not a table literal" end
     local t = {}
     for item in body:gmatch("[^,]+") do
-        local k, v = item:match("^%s*([%a_][%w_]*)%s*=%s*([%w_%.%-]+)%s*$")
+        local k, v = item:match("^%s*([%a_][%w_]*)%s*=%s*([%w_%.%-:]+)%s*$")
         if not k then return nil, "bad field '" .. item .. "'" end
         if v == "true" then t[k] = true
         elseif v == "false" then t[k] = false
+        elseif fname and v:sub(1, 2) == "n:" then t[k] = fname(v:sub(3))
         else t[k] = tonumber(v) or v end
     end
     return t

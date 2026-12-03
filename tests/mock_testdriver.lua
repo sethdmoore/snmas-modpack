@@ -5,7 +5,7 @@ os.remove(MOD .. "/cmd.txt") os.remove(MOD .. "/result.txt")
 
 local SHARED, calls, loop = {}, {}, nil
 ModRef = { SetSharedVariable = function(_, k, v) SHARED[k] = v end, GetSharedVariable = function(_, k) return SHARED[k] end }
-function FName(s) return s end
+function FName(s) return "FN(" .. s .. ")" end
 function LoopInGameThreadWithDelay(ms, f) loop = f end
 
 local pc = { IsValid = function() return true end,
@@ -39,6 +39,8 @@ local t = P.ParseTable("{X=1,Y=-2.5,Z=3}")
 eq(t.X, 1, "table X") eq(t.Y, -2.5, "table Y") eq(next(P.ParseTable("{}")), nil, "empty table")
 eq(P.ParseTable("{On=true,Name=abc}").On, true, "table bool") eq(P.ParseTable("{Name=abc}").Name, "abc", "table word")
 eq(P.ParseTable("{X=os.exit()}"), nil, "no evaluation") eq(P.ParseTable("X=1"), nil, "needs braces")
+local fn = function(s) return "FN(" .. s .. ")" end
+eq(P.ParseTable("{TagName=n:Item.Slot.Left,X=2}", fn).TagName, "FN(Item.Slot.Left)", "fname in table") eq(P.ParseTable("{TagName=n:A}").TagName, "n:A", "no converter keeps text")
 eq(P.FormatParam("Index", "IntProperty", 0x80 | 0x100), "Index:IntProperty[out]", "out param")
 eq(P.FormatParam("R", "BoolProperty", 0x80 | 0x400 | 0x2), "R:BoolProperty[return,const]", "return const") eq(P.FormatParam("N", "NameProperty", 0x80), "N:NameProperty", "plain param")
 eq(P.FormatOut({ X = 1, Y = 2 }), "{X=1,Y=2}", "struct out") eq(P.FormatOut({ get = function() return 7 end }), "7", "out get")
@@ -80,6 +82,10 @@ loop()
 local r3 = results()
 eq(r3:find("result 3 call Thing#1 Move {X=1,Y=2,Z=3} {Yaw=90} {} -> ok true arg1={X=1,Y=2,Z=3} arg2={Yaw=90} arg3=42", 1, true) ~= nil, true, "struct and out args")
 eq(calls[#calls], "move 1,2,3 90", "struct passed to the function")
+send("id 5\ncall Thing#1 Move {X=1,Y=1,Z=1} {Yaw=1} {}\ncall Thing#1 Echo n:Bruiser 3\n")
+function thing.Echo(_, name, n) calls[#calls + 1] = "echo " .. tostring(name) .. " " .. n end
+loop()
+eq(calls[#calls], "echo FN(Bruiser) 3", "n: argument becomes an FName")
 eq(r3:find("bad argument {X=os.exit()}", 1, true) ~= nil, true, "bad table rejected")
 
 local function prop(n, c, f) return { GetFName = function() return { ToString = function() return n end } end, GetPropertyFlags = function() return f end,
@@ -90,6 +96,16 @@ function StaticFindObject(p)
     return { IsValid = function() return true end, ForEachProperty = function(_, cb)
         cb(prop("Name", "NameProperty", 0x80)) cb(prop("Result", "BoolProperty", 0x80 | 0x100)) cb(prop("Temp_int", "IntProperty", 0)) end }
 end
+thing.Hour = 9.5 thing.Label = { ToString = function() return "Bruiser" end }
+send("id 6\nget Thing#1 Hour\nget Thing#1 Label\nget Thing#1 Missing\nget\n")
+loop()
+local r6 = results()
+eq(r6:find("get Thing#1 Hour -> 9.5", 1, true) ~= nil, true, "get number") eq(r6:find("get Thing#1 Label -> Bruiser", 1, true) ~= nil, true, "get name")
+eq(r6:find("get Thing#1 Missing -> nil", 1, true) ~= nil, true, "get missing") eq(r6:find("get -> usage: get", 1, true) ~= nil, true, "get usage")
+send("id 7\nset Thing#1 Hour 12\nset Thing#1 Flag true\nset Thing#1 Hour abc\nset\n")
+loop()
+local r7 = results()
+eq(thing.Hour, 12, "set number") eq(thing.Flag, true, "set bool") eq(r7:find("value must be a number", 1, true) ~= nil, true, "set rejects text")
 send("id 4\nsig Thing#1 Move\nsig Thing#1 Nope\nsig\n")
 loop()
 local r4 = results()

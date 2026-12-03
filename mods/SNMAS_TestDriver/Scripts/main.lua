@@ -94,6 +94,8 @@ local function Call(words)
     if not obj then return "no object " .. tostring(words[1]) end
     local fn = words[2]
     if not fn then return "missing function" end
+    -- Some Blueprint functions have a space in their name, written with + in the command, such as Store+Loadout.
+    fn = fn:gsub("%+", " ")
     local args, tables = {}, {}
     for i = 3, #words do
         local w = words[i]
@@ -101,10 +103,11 @@ local function Call(words)
         elseif w == "false" then args[#args + 1] = false
         elseif w:sub(1, 1) == "@" then args[#args + 1] = Resolve(w:sub(2))
         elseif w:sub(1, 1) == "{" then
-            local t, why = P.ParseTable(w)
+            local t, why = P.ParseTable(w, FName)
             if not t then return "bad argument " .. w .. ": " .. why end
             args[#args + 1] = t
             tables[#tables + 1] = { n = #args, t = t }
+        elseif w:sub(1, 2) == "n:" then args[#args + 1] = FName(w:sub(3))
         else args[#args + 1] = tonumber(w) or w end
     end
     log("call %s %s", words[1], fn)
@@ -165,11 +168,77 @@ end
 function handlers.click() return Click() end
 function handlers.call(_, w) return Call(w) end
 function handlers.dump(_, w) return Dump(w[1] or "") end
+-- get <Class|Class#N|Class~text> <Path>: prints a value, read only. The path is dot separated fields, with [n] (1 based)
+-- for an array element and # for an array's length, for example PlayerInventory#, PlayerInventory[3].ItemID_ or Time.
+-- A final ? lists the struct's field names. A field name ending in _ matches the first struct field that starts with it, since the game's names end in a GUID.
+local function Field(v, name)
+    local ok, r = pcall(function() return v[name] end)
+    if ok and r ~= nil then return r end
+    if name:sub(-1) ~= "_" then return nil end
+    local found
+    pcall(function()
+        v:GetClass():ForEachProperty(function(p)
+            local n = p:GetFName():ToString()
+            if not found and n:sub(1, #name) == name then found = n end
+        end)
+    end)
+    if not found then pcall(function()
+        v:ForEachProperty(function(p)
+            local n = p:GetFName():ToString()
+            if not found and n:sub(1, #name) == name then found = n end
+        end)
+    end) end
+    if found then ok, r = pcall(function() return v[found] end) if ok then return r end end
+    return nil
+end
+
+local function WalkPath(v, path)
+    for part in path:gmatch("[^%.]+") do
+        local name, idx = part:match("^(.-)%[(%d+)%]$")
+        if part == "?" then
+            local names = {}
+            local function add(p) names[#names + 1] = p:GetFName():ToString() end
+            if not pcall(function() v:ForEachProperty(add) end) then pcall(function() v:GetClass():ForEachProperty(add) end) end
+            return table.concat(names, " ")
+        end
+        if part:sub(-1) == "#" then
+            local n = part:sub(1, -2)
+            if n ~= "" then v = Field(v, n) end
+            return try(function() return #v end)
+        end
+        v = Field(v, name or part)
+        if v == nil then return nil end
+        if idx then v = try(function() return v[tonumber(idx)] end) if v == nil then return nil end end
+    end
+    return v
+end
+
+function handlers.get(_, w)
+    local obj, path = Resolve(w[1] or ""), w[2]
+    if not (obj and path) then return "usage: get <object> <path>" end
+    local v = WalkPath(obj, path)
+    if v == nil then return "nil" end
+    if type(v) ~= "number" and type(v) ~= "string" and try(function() return v:ToString() end) then return v:ToString() end
+    return P.FormatOut(v)
+end
+
+-- set <object> <property> <number|true|false>: writes one plain property, such as bShowMouseCursor true.
+function handlers.set(_, w)
+    local obj, name, raw = Resolve(w[1] or ""), w[2], w[3]
+    if not (obj and name and raw) then return "usage: set <object> <property> <number|true|false>" end
+    local v
+    if raw == "true" then v = true elseif raw == "false" then v = false else v = tonumber(raw) end
+    if v == nil then return "value must be a number, true or false" end
+    local ok, err = pcall(function() obj[name] = v end)
+    return ok and "ok" or ("error " .. tostring(err))
+end
+
 -- sig <Class|Class#N|Class~text> <Function>: lists the parameters of a UFunction without calling it.
 -- Run it before the first call of any game function. A parameter marked out needs {} in the call.
 function handlers.sig(_, w)
     local obj, name = Resolve(w[1] or ""), w[2]
     if not (obj and name) then return "usage: sig <object> <function>" end
+    name = name:gsub("%+", " ")
     local cls = try(function() return obj:GetClass():GetFullName() end)
     local path = cls and cls:match("^%S+%s+(.+)$")
     local fn = path and try(StaticFindObject, path .. ":" .. name)
