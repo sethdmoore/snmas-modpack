@@ -113,6 +113,7 @@ launch)
     exit 1
     ;;
 quit)
+    [ -n "$(reporter_pid)" ] && kill "$(reporter_pid)" 2>/dev/null
     [ -z "$(game_pid)" ] && { echo closed; exit 0; }
     DRIVE_TIMEOUT=5 "$HERE/drive.sh" "console quit" >/dev/null 2>&1 || true
     for _ in $(seq 60); do [ -z "$(game_pid)" ] && { echo closed; exit 0; }; sleep 0.5; done
