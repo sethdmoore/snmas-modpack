@@ -1,0 +1,101 @@
+-- Mock UE4SS environment for SNMAS_TestDriver. Run from the repo root: lua5.4 tests/mock_testdriver.lua
+local ROOT = arg and arg[0]:match("^(.*)/tests/") or "."
+local MOD = ROOT .. "/mods/SNMAS_TestDriver"
+os.remove(MOD .. "/cmd.txt") os.remove(MOD .. "/result.txt")
+
+local SHARED, calls, loop = {}, {}, nil
+ModRef = { SetSharedVariable = function(_, k, v) SHARED[k] = v end, GetSharedVariable = function(_, k) return SHARED[k] end }
+function FName(s) return s end
+function LoopInGameThreadWithDelay(ms, f) loop = f end
+
+local pc = { IsValid = function() return true end,
+    SetMouseLocation = function(_, x, y) calls[#calls + 1] = "mouse " .. x .. "," .. y end,
+    GetViewportSize = function(_, x, y) x.Value, y.Value = 1920, 1080 end,
+    IsInputKeyDown = function() return false end }
+local KSL = { ExecuteConsoleCommand = function(_, _, cmd) calls[#calls + 1] = "console " .. cmd end }
+package.preload.UEHelpers = function() return {
+    GetPlayer = function() return { IsValid = function() return true end } end,
+    GetPlayerController = function() return pc end,
+    GetKismetSystemLibrary = function() return KSL end,
+    GetWorld = function() return {} end,
+} end
+package.path = ROOT .. "/mods/shared/SNMASCommon/?.lua;" .. package.path
+
+local checks = 0
+local function eq(a, b, what)
+    checks = checks + 1
+    if a ~= b then error(string.format("%s: expected %s, got %s", what, tostring(b), tostring(a)), 2) end
+end
+
+local P = dofile(MOD .. "/Scripts/parse.lua")
+local id, cmds = P.ParseBatch("id 42\nwait 100\n\n  console stat fps \n")
+eq(id, "42", "batch id") eq(#cmds, 2, "command count") eq(cmds[2], "console stat fps", "trimmed command")
+eq(P.ParseBatch("wait 1\n"), nil, "no id")
+local verb, rest, words = P.ParseCommand("mouse 10 20")
+eq(verb, "mouse", "verb") eq(rest, "10 20", "rest") eq(words[2], "20", "words")
+eq(P.FormatResult("7", { "a -> ok" }), "result 7 a -> ok\ndone 7\n", "result format")
+eq(P.EncodeKeys({ G = true, B = true }), "B,G", "encoded keys")
+local t = P.ParseTable("{X=1,Y=-2.5,Z=3}")
+eq(t.X, 1, "table X") eq(t.Y, -2.5, "table Y") eq(next(P.ParseTable("{}")), nil, "empty table")
+eq(P.ParseTable("{On=true,Name=abc}").On, true, "table bool") eq(P.ParseTable("{Name=abc}").Name, "abc", "table word")
+eq(P.ParseTable("{X=os.exit()}"), nil, "no evaluation") eq(P.ParseTable("X=1"), nil, "needs braces")
+eq(P.FormatParam("Index", "IntProperty", 0x80 | 0x100), "Index:IntProperty[out]", "out param")
+eq(P.FormatParam("R", "BoolProperty", 0x80 | 0x400 | 0x2), "R:BoolProperty[return,const]", "return const") eq(P.FormatParam("N", "NameProperty", 0x80), "N:NameProperty", "plain param")
+eq(P.FormatOut({ X = 1, Y = 2 }), "{X=1,Y=2}", "struct out") eq(P.FormatOut({ get = function() return 7 end }), "7", "out get")
+
+local thing = { IsValid = function() return true end, GetFullName = function() return "Thing" end }
+function thing.Move(_, v, rot, out) calls[#calls + 1] = "move " .. v.X .. "," .. v.Y .. "," .. v.Z .. " " .. rot.Yaw out.Value = 42 return true end
+function FindAllOf(cls) if cls == "Thing" then return { thing } end return nil end
+
+dofile(MOD .. "/Scripts/main.lua")
+local C = require("SNMASCommon")
+eq(C.KeyDown(pc, "G"), false, "no key down")
+
+local function send(text) local f = io.open(MOD .. "/cmd.txt", "w") f:write(text) f:close() end
+local function results() local f = io.open(MOD .. "/result.txt") local t = f and f:read("a") or "" if f then f:close() end return t end
+
+send("id 1\nconsole stat fps\nmousecenter\nmouse 5 6\nbogus\nkey G down\nclick\n")
+loop()
+eq(calls[1], "console stat fps", "console call") eq(calls[2], "mouse 960,540", "center") eq(calls[3], "mouse 5,6", "mouse")
+eq(C.KeyDown(pc, "G"), true, "fake key down")
+eq(C.KeyDown(pc, "B"), false, "other key up")
+eq(SHARED["SNMAS.test.click"], "1", "click sets the shared flag")
+local r = results()
+eq(r:find("result 1 bogus -> unknown command", 1, true) ~= nil, true, "unknown command result")
+eq(r:find("click -> click flag set", 1, true) ~= nil, true, "click result")
+eq(r:find("done 1\n", 1, true) ~= nil, true, "done line")
+loop()
+eq(select(2, results():gsub("done 1", "")), 1, "batch runs once")
+
+send("id 2\nkey G up\nkey B tap\nwait 300\n")
+loop()
+eq(C.KeyDown(pc, "G"), false, "key up") eq(C.KeyDown(pc, "B"), true, "tap down")
+eq(results():find("done 2", 1, true), nil, "waiting")
+for _ = 1, 10 do loop() end
+eq(C.KeyDown(pc, "B"), false, "tap released")
+eq(results():find("done 2\n", 1, true) ~= nil, true, "second batch done")
+
+send("id 3\ncall Thing#1 Move {X=1,Y=2,Z=3} {Yaw=90} {}\ncall Thing#1 Move {X=os.exit()} {} {}\n")
+loop()
+local r3 = results()
+eq(r3:find("result 3 call Thing#1 Move {X=1,Y=2,Z=3} {Yaw=90} {} -> ok true arg1={X=1,Y=2,Z=3} arg2={Yaw=90} arg3=42", 1, true) ~= nil, true, "struct and out args")
+eq(calls[#calls], "move 1,2,3 90", "struct passed to the function")
+eq(r3:find("bad argument {X=os.exit()}", 1, true) ~= nil, true, "bad table rejected")
+
+local function prop(n, c, f) return { GetFName = function() return { ToString = function() return n end } end, GetPropertyFlags = function() return f end,
+    GetClass = function() return { GetFName = function() return { ToString = function() return c end } end } end } end
+thing.GetClass = function() return { GetFullName = function() return "BlueprintGeneratedClass /Game/T.T_C" end } end
+function StaticFindObject(p)
+    if p ~= "/Game/T.T_C:Move" then return nil end
+    return { IsValid = function() return true end, ForEachProperty = function(_, cb)
+        cb(prop("Name", "NameProperty", 0x80)) cb(prop("Result", "BoolProperty", 0x80 | 0x100)) cb(prop("Temp_int", "IntProperty", 0)) end }
+end
+send("id 4\nsig Thing#1 Move\nsig Thing#1 Nope\nsig\n")
+loop()
+local r4 = results()
+eq(r4:find("sig Thing#1 Move -> Move(Name:NameProperty, Result:BoolProperty[out])", 1, true) ~= nil, true, "sig lists parameters only")
+eq(r4:find("sig Thing#1 Nope -> no function Nope", 1, true) ~= nil, true, "sig unknown function")
+eq(r4:find("sig -> usage: sig", 1, true) ~= nil, true, "sig usage")
+
+os.remove(MOD .. "/cmd.txt") os.remove(MOD .. "/result.txt")
+print(checks .. " checks passed")

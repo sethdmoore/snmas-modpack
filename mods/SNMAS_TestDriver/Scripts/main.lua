@@ -1,0 +1,268 @@
+-- SNMAS_TestDriver: dev-only. Runs scripted input and checks from Mods/SNMAS_TestDriver/cmd.txt so an agent can test
+-- mods without a person at the keyboard. Never shipped. See tools/drive.sh.
+local UEHelpers = require("UEHelpers")
+local ROOT = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)[/\\]Scripts[/\\][^/\\]+$") or "."
+local Config = dofile(ROOT .. "/Scripts/config.lua")
+local P = dofile(ROOT .. "/Scripts/parse.lua")
+-- Standalone on purpose, so the driver loads even when shared/SNMASCommon is not installed.
+local function try(f, ...) local ok, v = pcall(f, ...) if ok then return v end return nil end
+local function log(fmt, ...) print(string.format("[TestDriver] " .. fmt .. "\n", ...)) end
+local KEYS_VAR = "SNMAS.test.keys"
+local function LoadShared(name)
+    local ok, v = pcall(function() return ModRef:GetSharedVariable(name) end)
+    if ok and type(v) == "string" then return v end
+    return ""
+end
+local function SaveShared(name, v) pcall(function() ModRef:SetSharedVariable(name, v) end) end
+local CMD_FILE, RESULT_FILE = ROOT .. "/cmd.txt", ROOT .. "/result.txt"
+local LAST_ID = "SNMAS.test.lastId"
+
+local fakeKeys = {}
+local function PublishKeys() SaveShared(KEYS_VAR, P.EncodeKeys(fakeKeys)) end
+
+local function PC()
+    local pc = UEHelpers.GetPlayerController()
+    return (pc and pc:IsValid()) and pc or nil
+end
+
+local function ViewportSize(pc)
+    local x, y = {}, {}
+    pc:GetViewportSize(x, y)
+    local function v(t) return type(t) == "table" and (t.Value or (t.get and t:get())) or t end
+    return tonumber(v(x)), tonumber(v(y))
+end
+
+local function Resolve(spec)
+    -- Class~text picks the live (transient) instance whose full name contains text.
+    local c2, text = spec:match("^([%w_]+)~(.+)$")
+    if c2 then
+        for _, o in ipairs(try(FindAllOf, c2) or {}) do
+            local n = o:GetFullName()
+            if n:find("/Engine/Transient", 1, true) and n:find(text, 1, true) then return o end
+        end
+        return nil
+    end
+    local cls, n = spec:match("^([%w_]+)#(%d+)$")
+    if cls then
+        local all = try(FindAllOf, cls)
+        local o = all and all[tonumber(n)]
+        if o and o:IsValid() then return o end
+        return nil
+    end
+    local o = try(StaticFindObject, spec)
+    if o and o:IsValid() then return o end
+    o = try(FindFirstOf, spec)
+    if o and o:IsValid() then return o end
+    return nil
+end
+
+local CLICK_VAR = "SNMAS.test.click"
+local function Click()
+    SaveShared(CLICK_VAR, "1")
+    return "click flag set"
+end
+
+local function Dump(cls)
+    local o = Resolve(cls)
+    if not o then return "no instance of " .. cls end
+    local out = { o:GetFullName() }
+    for _, prop in ipairs({ "Visibility", "bIsEnabled", "RenderOpacity", "bIsVariable" }) do
+        local v = try(function() return o[prop] end)
+        if v ~= nil then out[#out + 1] = prop .. "=" .. tostring(v) end
+    end
+    local vis = try(function() return o:IsVisible() end)
+    if vis ~= nil then out[#out + 1] = "IsVisible=" .. tostring(vis) end
+    return table.concat(out, " ")
+end
+
+-- Vectors and rotators come back as structs, so their fields are printed by name.
+local function ShowReturn(r)
+    if type(r) == "table" then return P.FormatOut(r) end
+    if type(r) == "userdata" then
+        local parts = {}
+        for _, k in ipairs({ "X", "Y", "Z", "Pitch", "Yaw", "Roll" }) do
+            local v = try(function() return r[k] end)
+            if type(v) == "number" then parts[#parts + 1] = k .. "=" .. P.FormatOut({ Value = v }) end
+        end
+        if #parts > 0 then return "{" .. table.concat(parts, ",") .. "}" end
+    end
+    return tostring(r)
+end
+
+local function Call(words)
+    local obj = Resolve(words[1] or "")
+    if not obj then return "no object " .. tostring(words[1]) end
+    local fn = words[2]
+    if not fn then return "missing function" end
+    local args, tables = {}, {}
+    for i = 3, #words do
+        local w = words[i]
+        if w == "true" then args[#args + 1] = true
+        elseif w == "false" then args[#args + 1] = false
+        elseif w:sub(1, 1) == "@" then args[#args + 1] = Resolve(w:sub(2))
+        elseif w:sub(1, 1) == "{" then
+            local t, why = P.ParseTable(w)
+            if not t then return "bad argument " .. w .. ": " .. why end
+            args[#args + 1] = t
+            tables[#tables + 1] = { n = #args, t = t }
+        else args[#args + 1] = tonumber(w) or w end
+    end
+    log("call %s %s", words[1], fn)
+    local r = obj[fn](obj, table.unpack(args, 1, #args))
+    local out = "ok " .. ShowReturn(r)
+    for _, e in ipairs(tables) do out = out .. string.format(" arg%d=%s", e.n, P.FormatOut(e.t)) end
+    return out
+end
+
+-- Each handler returns a result string, or a number of poll ticks to wait.
+local handlers = {}
+function handlers.console(rest)
+    local pc = PC()
+    if not pc then return "no player controller" end
+    local KSL = UEHelpers.GetKismetSystemLibrary()
+    KSL:ExecuteConsoleCommand(UEHelpers.GetWorld(), rest, pc)
+    return "ok"
+end
+function handlers.mouse(_, w)
+    local pc = PC()
+    if not pc then return "no player controller" end
+    pc:SetMouseLocation(math.floor(tonumber(w[1]) or 0), math.floor(tonumber(w[2]) or 0))
+    return "ok"
+end
+function handlers.mousecenter()
+    local pc = PC()
+    if not pc then return "no player controller" end
+    local x, y = ViewportSize(pc)
+    if not (x and y) then return "viewport size unreadable" end
+    pc:SetMouseLocation(math.floor(x / 2), math.floor(y / 2))
+    return string.format("ok %d,%d", x / 2, y / 2)
+end
+function handlers.key(_, w, state)
+    local k, mode = w[1], w[2]
+    if not (k and (mode == "down" or mode == "up" or mode == "tap")) then return "usage: key <KeyName> down|up|tap" end
+    if mode == "up" then fakeKeys[k] = nil else fakeKeys[k] = true end
+    PublishKeys()
+    if mode == "tap" then state.release = k return { wait = math.ceil(Config.TapMs / Config.PollMs) } end
+    return "ok"
+end
+-- Lists every instance of a class with its full name, for picking a Class#N target. Optional widget name text.
+function handlers.findall(_, w)
+    local all = try(FindAllOf, w[1] or "")
+    if not all then return "none" end
+    local out = {}
+    for i, o in ipairs(all) do
+        local label = ""
+        local t = try(function() return o.CharacterName:GetText():ToString() end)
+        if t then label = " text=" .. t end
+        out[#out + 1] = string.format("#%d %s%s", i, o:GetFullName(), label)
+    end
+    return table.concat(out, " | ")
+end
+function handlers.cvar(_, w)
+    local v = try(function() return UEHelpers.GetKismetSystemLibrary():GetConsoleVariableFloatValue(w[1]) end)
+    return tostring(v)
+end
+function handlers.click() return Click() end
+function handlers.call(_, w) return Call(w) end
+function handlers.dump(_, w) return Dump(w[1] or "") end
+-- sig <Class|Class#N|Class~text> <Function>: lists the parameters of a UFunction without calling it.
+-- Run it before the first call of any game function. A parameter marked out needs {} in the call.
+function handlers.sig(_, w)
+    local obj, name = Resolve(w[1] or ""), w[2]
+    if not (obj and name) then return "usage: sig <object> <function>" end
+    local cls = try(function() return obj:GetClass():GetFullName() end)
+    local path = cls and cls:match("^%S+%s+(.+)$")
+    local fn = path and try(StaticFindObject, path .. ":" .. name)
+    if not (fn and fn:IsValid()) then return "no function " .. name .. " on " .. tostring(path) end
+    local parts = {}
+    fn:ForEachProperty(function(p)
+        local flags = try(function() return p:GetPropertyFlags() end)
+        local fname = p:GetFName():ToString()
+        -- Blueprint locals and temporaries are not parameters, they carry no parm flag.
+        if flags == nil or flags & 0x80 ~= 0 then
+            parts[#parts + 1] = P.FormatParam(fname, p:GetClass():GetFName():ToString(), flags)
+        end
+    end)
+    return name .. "(" .. table.concat(parts, ", ") .. ")"
+end
+function handlers.wait(_, w) return { wait = math.ceil((tonumber(w[1]) or 0) / Config.PollMs) } end
+
+local run -- the batch being executed
+
+local function Finish()
+    local f = io.open(RESULT_FILE, "a")
+    if f then f:write(P.FormatResult(run.id, run.lines)) f:close() end
+    run = nil
+end
+
+local function Step()
+    while run.i <= #run.cmds do
+        local line = run.cmds[run.i]
+        local verb, rest, words = P.ParseCommand(line)
+        local h = handlers[verb]
+        local res
+        if not h then res = "unknown command"
+        else
+            local ok, r = pcall(h, rest, words, run)
+            res = ok and r or ("error " .. tostring(r))
+        end
+        run.i = run.i + 1
+        if type(res) == "table" then
+            run.waiting = res.wait
+            if run.release then
+                local k = run.release
+                run.release = nil
+                run.releaseAfter = { key = k, ticks = res.wait }
+            end
+            run.lines[#run.lines + 1] = line .. " -> ok"
+            return
+        end
+        run.lines[#run.lines + 1] = line .. " -> " .. tostring(res)
+    end
+    Finish()
+end
+
+local function Poll()
+    if run then
+        if run.releaseAfter then
+            run.releaseAfter.ticks = run.releaseAfter.ticks - 1
+            if run.releaseAfter.ticks <= 0 then
+                fakeKeys[run.releaseAfter.key] = nil
+                run.releaseAfter = nil
+                PublishKeys()
+            end
+        end
+        if run.waiting and run.waiting > 0 then run.waiting = run.waiting - 1 return end
+        return Step()
+    end
+    local f = io.open(CMD_FILE, "r")
+    if not f then return end
+    local text = f:read("a")
+    f:close()
+    local id, cmds = P.ParseBatch(text)
+    if not id or id == LoadShared(LAST_ID) then return end
+    SaveShared(LAST_ID, id)
+    run = { id = id, cmds = cmds, i = 1, lines = {} }
+    Step()
+end
+
+PublishKeys()
+-- A game restart clears shared variables, so without this the batch left in cmd.txt runs again at startup.
+-- That replayed a batch that crashed the game and left a fake G held down.
+if LoadShared(LAST_ID) == "" then
+    local f = io.open(CMD_FILE, "r")
+    if f then
+        local id = P.ParseBatch(f:read("a"))
+        f:close()
+        if id then SaveShared(LAST_ID, id) end
+    end
+end
+if Config.LoadTimer then
+    local ok, err = pcall(function() dofile(ROOT .. "/Scripts/loadtimer.lua").Start(Config, log) end)
+    if not ok then log("loadtimer failed: %s", tostring(err)) end
+end
+LoopInGameThreadWithDelay(Config.PollMs, function()
+    local ok, err = pcall(Poll)
+    if not ok then log("error: %s", tostring(err)) run = nil end
+end)
+log("ready, watching %s", CMD_FILE)

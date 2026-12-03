@@ -1,0 +1,319 @@
+-- SNMAS_ModManager: a "Mods" button in the title screen's main menu, before Options. It opens a page that switches
+-- the SNMAS mods on and off by rewriting ue4ss/Mods/mods.txt. UE4SS reads that file at startup, so a change
+-- needs a restart. Buttons are polled, never bound with OnClicked:Add, which crashed the game.
+
+local C = require("SNMASCommon")
+local ROOT, Config, N = C.Init("ModManager")
+local UEHelpers = C.UEHelpers
+local ModsTxt = dofile(ROOT .. "/Scripts/modstxt.lua")
+local Radio = dofile(ROOT .. "/../shared/SNMASCommon/RadioRow.lua")
+local T = Radio.Toolkit(N, C)
+local MODS_FILE = ROOT .. "/../mods.txt"
+
+local log, try = C.log, C.try
+local function Valid(o) return o ~= nil and try(function() return o:IsValid() end) == true end
+local function Addr(o) return try(function() return o:GetAddress() end) end
+local function Str(v) return v and (try(function() return v:ToString() end) or (type(v) == "string" and v)) or nil end
+
+local VISIBLE, COLLAPSED, SELF_HIT_TEST_INVISIBLE = 0, 1, 4
+local SHARED_PAGE = "ModManagerPage"
+local mods = ModsTxt.List(Config.Mods, Config.Hidden)
+
+local function LoadClass(path, asset)
+    local c = StaticFindObject(path)
+    if not Valid(c) then
+        pcall(LoadAsset, asset or path:match("^(.-)%."))
+        c = StaticFindObject(path)
+    end
+    return Valid(c) and c or nil
+end
+local function Create(class)
+    local wbl = StaticFindObject(N.WidgetBlueprintLibrary.name)
+    if not (Valid(wbl) and Valid(class)) then return nil end
+    local w = try(function() return wbl:Create(UEHelpers.GetWorld(), class, UEHelpers.GetPlayerController()) end)
+    return Valid(w) and w or nil
+end
+local function IsLive(w)
+    local full = try(function() return w:GetFullName() end) or ""
+    local path = full:match(" (.+)$") or full
+    return path:find("^/Engine/Transient") ~= nil and not path:find("Default__", 1, true)
+end
+
+-- Menu button ----------------------------------------------------------------------------------------------
+
+local function TextOf(btn)
+    local root = T.InnerRoot(btn)
+    return root and T.FindByName(root, N.MenuButtonTextBlock.name, 0)
+end
+local function SetButtonLabel(btn, text)
+    pcall(function() btn[N.MenuButtonText.name] = FText(text) end)
+    local tb = TextOf(btn)
+    if Valid(tb) then pcall(function() tb:SetText(FText(text)) end) end
+end
+
+local function Layout(w)
+    local sl = try(function() return w.Slot end)
+    if not Valid(sl) then return nil end
+    local pad = try(function() return sl.Padding end)
+    return {
+        pad = pad and { Left = pad.Left, Top = pad.Top, Right = pad.Right, Bottom = pad.Bottom },
+        h = try(function() return sl.HorizontalAlignment end),
+        v = try(function() return sl.VerticalAlignment end),
+    }
+end
+local function ApplyLayout(w, l)
+    local sl = l and try(function() return w.Slot end)
+    if not Valid(sl) then return end
+    if l.pad then pcall(function() sl:SetPadding(l.pad) end) end
+    if l.h then pcall(function() sl:SetHorizontalAlignment(l.h) end) end
+    if l.v then pcall(function() sl:SetVerticalAlignment(l.v) end) end
+end
+
+-- Puts widget into parent at child index idx, by removing and re-adding the later children when InsertChildAt fails.
+local function InsertAt(parent, idx, widget)
+    if pcall(function() parent:InsertChildAt(idx, widget) end) then return true end
+    local n = try(function() return parent:GetChildrenCount() end) or 0
+    local kids = {}
+    for i = idx, n - 1 do
+        local c = try(function() return parent:GetChildAt(i) end)
+        if Valid(c) then kids[#kids + 1] = c end
+    end
+    for _, c in ipairs(kids) do pcall(function() c:RemoveFromParent() end) end
+    local ok = pcall(function() parent:AddChild(widget) end)
+    for _, c in ipairs(kids) do pcall(function() parent:AddChild(c) end) end
+    return ok
+end
+
+local menus = {} -- address of a live main menu -> { menu, button }
+
+-- True while the button is pressed.
+local function ButtonDown(btn)
+    if not (Valid(btn) and Radio.AllVisible(btn)) then return false end
+    local inner = try(function() return btn[N.MenuButtonInner.name] end)
+    if not Valid(inner) then return false end
+    return try(function() return inner[N.ButtonIsPressed.name](inner) end) == true
+end
+
+local function NewMenuButton(anchor, label)
+    local btn = Create(anchor:GetClass())
+    if not btn then return nil end
+    for _, field in ipairs({ N.MenuButtonStyle.name, N.MenuButtonFont.name }) do
+        local v = try(function() return anchor[field] end)
+        if v ~= nil then pcall(function() btn[field] = v end) end
+    end
+    SetButtonLabel(btn, label)
+    return btn
+end
+
+local function AddMenuButton(menu)
+    local key = Addr(menu)
+    local entry = menus[key]
+    if entry and Valid(entry.button) then return end
+    local root = T.InnerRoot(menu)
+    local anchor = root and T.FindByName(root, N.AnchorButton.name, 0)
+    local parent = Valid(anchor) and try(function() return anchor:GetParent() end)
+    if not (Valid(parent) and Valid(anchor)) then return end
+    -- A button left by an earlier load of this mod is removed, so the menu holds one.
+    local count = try(function() return parent:GetChildrenCount() end) or 0
+    for i = count - 1, 0, -1 do
+        local c = try(function() return parent:GetChildAt(i) end)
+        if Valid(c) and c ~= anchor and T.Name(c:GetClass()) == N.MenuButtonClass.name then
+            local tb = TextOf(c)
+            local text = tb and try(function() return tb:GetText():ToString() end)
+            if text == Config.MenuButtonLabel then pcall(function() c:RemoveFromParent() end) end
+        end
+    end
+    local layout = Layout(anchor)
+    local btn = NewMenuButton(anchor, Config.MenuButtonLabel)
+    if not btn then log("could not create the Mods button") return end
+    local idx = try(function() return parent:GetChildIndex(anchor) end) or 0
+    if not InsertAt(parent, idx, btn) then log("could not insert the Mods button") return end
+    ApplyLayout(btn, layout)
+    menus[key] = { menu = menu, button = btn, wasDown = false }
+    log("added the Mods button to %s", T.Name(menu))
+    ExecuteInGameThreadAfterFrames(5, function() if Valid(btn) then SetButtonLabel(btn, Config.MenuButtonLabel) end end)
+end
+
+local function ScanMenus()
+    for _, menu in ipairs(FindAllOf(N.MenuClass.name) or {}) do
+        if Valid(menu) and IsLive(menu) then AddMenuButton(menu) end
+    end
+end
+
+-- Mods page ------------------------------------------------------------------------------------------------
+
+local page = nil -- { host, back, rows = { { mod, buttons, group } }, note, state, baseline, escWasDown, backWasDown, menuButton }
+local baseline = {} -- the state of each mod when the game started, to know when a restart is due
+
+local function NewWidget(className, host)
+    local cls = StaticFindObject("/Script/UMG." .. className)
+    local tree = try(function() return host.WidgetTree end)
+    if not (Valid(cls) and Valid(tree)) then return nil end
+    local w = try(function() return StaticConstructObject(cls, tree) end)
+    return Valid(w) and w or nil
+end
+local function MakeText(host, text, size)
+    local tb = NewWidget("TextBlock", host)
+    if not tb then return nil end
+    pcall(function() tb:SetText(FText(text)) end)
+    if size then pcall(function() local f = tb.Font f.Size = size tb:SetFont(f) end) end
+    return tb
+end
+
+local function ClosePage()
+    if not page then return end
+    local p = page
+    page = nil
+    if Valid(p.host) then pcall(function() p.host:RemoveFromParent() end) end
+    pcall(function() ModRef:SetSharedVariable(SHARED_PAGE, nil) end)
+end
+
+local function RestartDue()
+    for _, m in ipairs(mods) do
+        if page.state[m.name] ~= baseline[m.name] then return true end
+    end
+    return false
+end
+
+local function ShowNote(text)
+    if not page then return end
+    pcall(function() page.note:SetText(FText(text or "")) end)
+end
+
+local function OnChoice(mod, i)
+    if not page then return end
+    local on = i == 2
+    local text = ModsTxt.Read(MODS_FILE)
+    if not text then ShowNote("Could not read mods.txt") log("cannot read %s", MODS_FILE) return end
+    local ok, err = ModsTxt.Write(MODS_FILE, ModsTxt.Set(text, mod.name, on))
+    if not ok then ShowNote("Could not write mods.txt") log("%s", tostring(err)) return end
+    page.state[mod.name] = on
+    ShowNote(RestartDue() and Config.RestartNote or "")
+    log("%s set to %s in mods.txt", mod.name, on and "ON" or "OFF")
+end
+
+local function OpenPage(menuButton)
+    if page then return end
+    local text = ModsTxt.Read(MODS_FILE)
+    if not text then log("cannot read %s", MODS_FILE) return end
+    local hostClass = LoadClass(N.HostClass.name, N.HostClass.asset)
+    local rowClass = LoadClass(N.SettingRowClass.name, N.SettingRowClass.asset)
+    local radioClass = LoadClass(N.RadioButtonClass.name, N.RadioButtonClass.asset)
+    local boxClass = StaticFindObject(N.HorizontalBoxClass.name)
+    local backClass = menuButton and menuButton:GetClass()
+    local host = hostClass and Create(hostClass)
+    if not (host and rowClass and radioClass and Valid(boxClass) and Valid(backClass)) then log("could not build the Mods page") return end
+    local tree = try(function() return host.WidgetTree end)
+    local canvas = Valid(tree) and try(function() return StaticConstructObject(StaticFindObject("/Script/UMG.CanvasPanel"), tree) end)
+    if not (Valid(canvas) and pcall(function() tree.RootWidget = canvas end)) then log("could not build the Mods page canvas") return end
+    local p = { host = host, rows = {}, state = {}, escWasDown = true, backWasDown = false, menuButton = menuButton }
+    page = p
+
+    local border, box = NewWidget("Border", host), NewWidget("VerticalBox", host)
+    if not (border and box) then ClosePage() log("could not build the Mods page layout") return end
+    pcall(function() border:SetBrushColor({ R = 0.03, G = 0.025, B = 0.02, A = 0.97 }) end)
+    pcall(function() border:SetPadding({ Left = 40, Top = 30, Right = 40, Bottom = 30 }) end)
+    pcall(function() border:SetContent(box) end)
+    local slot = try(function() return canvas:AddChildToCanvas(border) end)
+    pcall(function()
+        slot:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 1, Y = 1 } })
+        slot:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 })
+    end)
+    local title = MakeText(host, Config.PageTitle, 36)
+    if title then pcall(function() box:AddChildToVerticalBox(title) end) end
+
+    for _, m in ipairs(mods) do
+        local on = ModsTxt.State(text, m.name) == true
+        p.state[m.name] = on
+        if baseline[m.name] == nil then baseline[m.name] = on end
+        local row = Create(rowClass)
+        local content = row and StaticConstructObject(boxClass, row)
+        local slotC = row and try(function() return row[N.SettingRowContent.name] end)
+        if not (row and Valid(content) and Valid(slotC)) then ClosePage() log("could not build the row for %s", m.name) return end
+        T.SetRowLabel(row, (m.name:gsub("^SNMAS_", "")))
+        T.SetMinWidth(row, Config.RowMinWidth)
+        local buttons = {}
+        for i, label in ipairs({ "OFF", "ON" }) do
+            local b = Create(radioClass)
+            if not b then ClosePage() log("could not build a choice for %s", m.name) return end
+            pcall(function() content:AddChildToHorizontalBox(b) end)
+            T.SetButtonText(b, label)
+            buttons[i] = b
+        end
+        pcall(function() slotC:SetContent(content) end)
+        pcall(function() box:AddChildToVerticalBox(row) end)
+        local desc = MakeText(host, m.text, 16)
+        if desc then pcall(function() box:AddChildToVerticalBox(desc) end) end
+        local group = Radio.ChoiceGroup({
+            count = 2,
+            isDown = function(i) return T.IsDown(buttons[i]) end,
+            selected = function() return p.state[m.name] and 2 or 1 end,
+            onChoice = function(i) OnChoice(m, i) end,
+            apply = function(i, isOn) T.SetSelected(buttons[i], isOn) end,
+        })
+        p.rows[#p.rows + 1] = { mod = m, buttons = buttons, group = group }
+    end
+    p.note = MakeText(host, "", 22)
+    if p.note then pcall(function() box:AddChildToVerticalBox(p.note) end) end
+    p.back = NewMenuButton(menuButton, Config.BackLabel)
+    if p.back then pcall(function() box:AddChildToVerticalBox(p.back) end) end
+    pcall(function() host:AddToViewport(100) end)
+    pcall(function() ModRef:SetSharedVariable(SHARED_PAGE, host) end)
+    ShowNote(RestartDue() and Config.RestartNote or "")
+    local function redraw()
+        if page ~= p then return end
+        for _, r in ipairs(p.rows) do
+            for i, label in ipairs({ "OFF", "ON" }) do T.SetButtonText(r.buttons[i], label) end
+            r.group.Refresh()
+        end
+    end
+    redraw()
+    ExecuteInGameThreadAfterFrames(1, redraw)
+    ExecuteInGameThreadAfterFrames(30, redraw)
+    log("Mods page opened with %d mods", #p.rows)
+end
+
+local function PollPage()
+    local p = page
+    if not Valid(p.host) or not Radio.AllVisible(p.menuButton) then ClosePage() return end
+    for _, r in ipairs(p.rows) do r.group.Poll() end
+    local esc = C.KeyDown(UEHelpers.GetPlayerController(), "Escape")
+    local backDown = p.back and ButtonDown(p.back) or false
+    if (p.escWasDown == false and esc) or (p.backWasDown and not backDown) then ClosePage() return end
+    p.escWasDown, p.backWasDown = esc, backDown
+end
+
+local function Poll()
+    if page then PollPage() return end
+    for key, e in pairs(menus) do
+        if not (Valid(e.menu) and Valid(e.button)) then
+            menus[key] = nil
+        else
+            local down = ButtonDown(e.button)
+            if e.wasDown and not down then OpenPage(e.button) end
+            e.wasDown = down
+        end
+    end
+end
+
+-- Startup --------------------------------------------------------------------------------------------------
+
+local old = try(function() return ModRef:GetSharedVariable(SHARED_PAGE) end)
+if Valid(old) then
+    pcall(function() old:RemoveFromParent() end)
+    pcall(function() ModRef:SetSharedVariable(SHARED_PAGE, nil) end)
+    log("removed the page from before the reload")
+end
+
+ExecuteInGameThread(ScanMenus)
+local scanned = 0
+LoopInGameThreadWithDelay(Config.PollMs, function()
+    scanned = scanned + Config.PollMs
+    if scanned >= Config.MenuScanSeconds * 1000 then
+        scanned = 0
+        if not page then pcall(ScanMenus) end
+    end
+    local ok, err = pcall(Poll)
+    if not ok then log("poll failed: %s", tostring(err)) end
+end)
+log("loaded, %d mods listed", #mods)

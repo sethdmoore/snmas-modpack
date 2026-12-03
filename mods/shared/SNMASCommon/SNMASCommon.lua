@@ -1,0 +1,235 @@
+-- Shared helpers for the SNMAS mods. Each UE4SS mod runs in its own Lua state, so every mod gets its own
+-- copy of this module's state. Cross-mod state goes through UE4SS shared variables.
+local UEHelpers = require("UEHelpers")
+
+local here = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)[/\\]") or "."
+local Names = dofile(here .. "/names.lua")
+
+local C = { UEHelpers = UEHelpers, Names = Names }
+
+C.Colors = {
+    Green = { R = 0.3, G = 1.0, B = 0.3, A = 1.0 },
+    Red = { R = 1.0, G = 0.35, B = 0.3, A = 1.0 },
+    Yellow = { R = 1.0, G = 0.85, B = 0.3, A = 1.0 },
+    Blue = { R = 0.6, G = 0.8, B = 1.0, A = 1.0 },
+}
+
+C.GhostClass = Names.GhostClass.name
+
+local prefix = "[SNMAS]"
+local messages = { enabled = true, seconds = 3 }
+
+-- Call once from main.lua. Returns the mod folder, its Scripts/config.lua table and its Scripts/names.lua table.
+function C.Init(name)
+    prefix = "[" .. name .. "]"
+    local src = debug.getinfo(2, "S").source:gsub("^@", "")
+    local root = src:match("^(.*)[/\\]Scripts[/\\][^/\\]+$") or "."
+    local config = dofile(root .. "/Scripts/config.lua")
+    -- Optional Scripts/config.user.lua returns a table of settings that replace config.lua's, and survives updates.
+    local uok, user = pcall(dofile, root .. "/Scripts/config.user.lua")
+    if uok and type(user) == "table" then for k, v in pairs(user) do config[k] = v end end
+    local ok, names = pcall(dofile, root .. "/Scripts/names.lua")
+    if config.ShowMessages ~= nil then messages.enabled = config.ShowMessages end
+    if config.MessageSeconds then messages.seconds = config.MessageSeconds end
+    return root, config, ok and names or {}
+end
+
+function C.log(fmt, ...) print(string.format(prefix .. " " .. fmt .. "\n", ...)) end
+local log = C.log
+
+-- A reflected field missing in this build must not kill a scan, so callers wrap engine reads in this.
+function C.try(f, ...) local ok, v = pcall(f, ...) if ok then return v end return nil end
+local try = C.try
+
+function C.ShortClass(obj) return obj:GetClass():GetFName():ToString() end
+
+function C.PlayerObjects()
+    local pawn = UEHelpers.GetPlayer()
+    local pc = UEHelpers.GetPlayerController()
+    return (pawn and pawn:IsValid()) and pawn or nil, (pc and pc:IsValid()) and pc or nil
+end
+
+function C.OwnedByPlayer(actor, pawn, pc)
+    return actor ~= nil and actor:IsValid() and ((pawn and actor == pawn) or (pc and actor == pc))
+end
+
+-- Finds a component by class path. The ghost's light and post process have no Blueprint variable, so
+-- pawn.PointLight and pawn.PostProcess do not exist.
+function C.FindComponent(actor, classPath)
+    local cls = StaticFindObject(classPath)
+    if not (cls and cls:IsValid() and actor and actor:IsValid()) then return nil end
+    local comp = try(function() return actor:GetComponentByClass(cls) end)
+    return comp and comp:IsValid() and comp or nil
+end
+
+function C.IsGhost(pawn) return pawn ~= nil and C.ShortClass(pawn) == C.GhostClass end
+
+-- Calling into a UObject that was garbage collected crashes the game past pcall. Check before every call.
+function C.SetTickEnabled(kind, o, on)
+    if not o:IsValid() then return end
+    if kind == "actor" then o:SetActorTickEnabled(on) else o:SetComponentTickEnabled(on) end
+end
+
+-- Keybind callbacks run off the game thread, so hop onto it before touching UObjects.
+function C.OnGameThread(f)
+    return function()
+        ExecuteInGameThread(function()
+            local ok, err = pcall(f)
+            if not ok then log("error: %s", tostring(err)) end
+        end)
+    end
+end
+
+-- Shared variables are visible to every mod and survive a hot reload.
+function C.LoadShared(name)
+    local ok, v = pcall(function() return ModRef:GetSharedVariable(name) end)
+    if ok and type(v) == "string" then return v end
+    return ""
+end
+function C.SaveShared(name, v) pcall(function() ModRef:SetSharedVariable(name, v) end) end
+function C.GetFlag(name) return C.LoadShared(name) == "1" end
+function C.SetFlag(name, on) C.SaveShared(name, on and "1" or "") end
+
+-- Flags the mods use to coordinate.
+C.Flags = {
+    ProfileRunning = "SNMAS.profileRunning", -- the F7 class profile is switching ticks off and on
+    PerfPaused = "SNMAS.perfPaused",         -- the performance mod's per-frame loop is paused
+    TestKeys = "SNMAS.test.keys",            -- keys the dev-only test driver holds down, like "G,B"
+}
+
+-- True when the real key is down, or the test driver holds it down. Poll keys with this so agents can script them.
+function C.KeyDown(pc, keyName)
+    if pc and pc:IsValid() and try(function() return pc:IsInputKeyDown({ KeyName = FName(keyName) }) end) then
+        return true
+    end
+    for k in C.LoadShared(C.Flags.TestKeys):gmatch("[^,]+") do
+        if k == keyName then return true end
+    end
+    return false
+end
+
+-- Console variables. The value found before the first change is kept in a shared variable named by
+-- saveKey, so turning off restores it even after a hot reload. An entry is a name (set to 1) or
+-- { name, value } for a float.
+local cvarSaved = {}
+local function SavedTable(saveKey)
+    if not cvarSaved[saveKey] then
+        local t = {}
+        for k, v in C.LoadShared(saveKey):gmatch("([%w%._]+)=([%-%d%.]+);") do t[k] = tonumber(v) end
+        cvarSaved[saveKey] = t
+    end
+    return cvarSaved[saveKey]
+end
+
+function C.SetCVars(set, on, saveKey)
+    local saved = SavedTable(saveKey)
+    local KSL = UEHelpers.GetKismetSystemLibrary()
+    local world, pc = UEHelpers.GetWorld(), UEHelpers.GetPlayerController()
+    for _, entry in ipairs(set) do
+        local name, value, getter = entry, 1, Names.IntCVarGetter.name
+        if type(entry) == "table" then name, value, getter = entry[1], entry[2], Names.FloatCVarGetter.name end
+        local before = try(function() return KSL[getter](KSL, name) end)
+        local target
+        if on then
+            if saved[name] == nil then saved[name] = before or (getter == Names.IntCVarGetter.name and 0 or nil) end
+            target = value
+        else
+            target = saved[name]
+            saved[name] = nil
+        end
+        if target ~= nil then
+            try(function() KSL:ExecuteConsoleCommand(world, string.format("%s %g", name, target), pc) end)
+            log("%s: %s -> %s", name, tostring(before), tostring(try(function() return KSL[getter](KSL, name) end)))
+        end
+    end
+    local parts = {}
+    for k, v in pairs(saved) do parts[#parts + 1] = string.format("%s=%g;", k, v) end
+    C.SaveShared(saveKey, table.concat(parts))
+end
+
+-- On-screen messages use the game's own widget, because Kismet PrintString is compiled out of shipping builds.
+local msg = { widget = nil, gen = 0 }
+local MSG_PACKAGE = Names.MessagePackage.name
+local MSG_CLASS = Names.MessageClass.name
+local MSG_FUNCTION = Names.MessageFunction.name
+
+-- SetErrorMessage takes Message, ErrorColorOverride and Duration. The cooked asset does not say every
+-- parameter's type, so read them once and fill each by type.
+local function MessageArgs(text, color)
+    if not msg.params then
+        msg.params = {}
+        local fn = StaticFindObject(MSG_CLASS .. ":" .. MSG_FUNCTION)
+        if fn and fn:IsValid() then
+            -- A UFunction lists its parameters first, then the locals the Blueprint compiler generated.
+            local inLocals = false
+            fn:ForEachProperty(function(prop)
+                local name = prop:GetFName():ToString()
+                if name:find("^K2Node_") or name:find("^CallFunc_") or name:find("^Temp_") then inLocals = true end
+                if not inLocals then
+                    msg.params[#msg.params + 1] = { name = name, type = prop:GetClass():GetFName():ToString() }
+                end
+            end)
+        end
+        local sig = {}
+        for _, p in ipairs(msg.params) do sig[#sig + 1] = p.name .. ":" .. p.type end
+        log("%s(%s)", MSG_FUNCTION, table.concat(sig, ", "))
+        msg.nargs = #msg.params
+    end
+    if #msg.params == 0 then
+        msg.nargs = 3
+        return { text, messages.seconds, color }
+    end
+    local args = {}
+    for i, p in ipairs(msg.params) do
+        if p.type == "StrProperty" then args[i] = text
+        elseif p.type == "TextProperty" then args[i] = FText(text)
+        elseif p.type == "FloatProperty" then args[i] = messages.seconds
+        elseif p.type == "BoolProperty" then args[i] = true
+        elseif p.type == "StructProperty" then args[i] = color
+        else args[i] = nil end
+    end
+    return args
+end
+
+-- The widget class is not loaded yet in the first seconds after startup, so the message tries again a few times.
+local Show
+Show = function(text, color, attempt)
+    local ok, err = pcall(function()
+        local cls = StaticFindObject(MSG_CLASS)
+        if not (cls and cls:IsValid()) then
+            LoadAsset(MSG_PACKAGE)
+            cls = StaticFindObject(MSG_CLASS)
+        end
+        if not (cls and cls:IsValid()) then
+            if attempt < 5 then
+                ExecuteInGameThreadWithDelay(2000, function() Show(text, color, attempt + 1) end)
+                return
+            end
+            error("message widget class not found")
+        end
+        if not (msg.widget and msg.widget:IsValid()) then
+            local WBL = StaticFindObject(Names.WidgetBlueprintLibrary.name)
+            msg.widget = WBL:Create(UEHelpers.GetWorld(), cls, UEHelpers.GetPlayerController())
+            msg.widget:AddToViewport(1000)
+        end
+        local args = MessageArgs(text, color)
+        msg.widget[MSG_FUNCTION](msg.widget, table.unpack(args, 1, msg.nargs))
+        msg.gen = msg.gen + 1
+        local gen = msg.gen
+        ExecuteInGameThreadWithDelay(messages.seconds * 1000, function()
+            if gen == msg.gen and msg.widget and msg.widget:IsValid() then
+                pcall(function() msg.widget:RemoveFromParent() end)
+                msg.widget = nil
+            end
+        end)
+    end)
+    if not ok then log("message failed: %s", tostring(err)) end
+end
+
+function C.ShowMessage(text, color)
+    log("%s", text)
+    if not messages.enabled then return end
+    Show(text, color, 1)
+end
+
+return C

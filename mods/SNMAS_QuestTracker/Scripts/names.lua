@@ -1,0 +1,141 @@
+-- Game names SNMAS_QuestTracker and its pak depend on. The format is described in shared/SNMASCommon/names.lua.
+-- main.lua reads every game name from here. pak/patch.py keeps its own copy of the bytecode offsets.
+return {
+    TrackerClassPath = {
+        kind = "class", name = "/Game/Moz/Journal/QuestLog/Tracker/QuestTracker.QuestTracker_C",
+        asset = "/Game/Moz/Journal/QuestLog/Tracker/QuestTracker", how = "NotifyOnNewObject, RegisterHook prefix",
+    },
+    TrackerClass = {
+        kind = "class", name = "QuestTracker_C", asset = "/Game/Moz/Journal/QuestLog/Tracker/QuestTracker",
+        how = "FindAllOf",
+    },
+    TrackerRoot = {
+        kind = "widget", name = "SizeBox_73", asset = "/Game/Moz/Journal/QuestLog/Tracker/QuestTracker",
+        how = "the tracker's root widget, reached as WidgetTree.RootWidget, gets the scroll area as its content",
+    },
+    TrackerEntryBox = {
+        kind = "widget", name = "VerticalBox_79", asset = "/Game/Moz/Journal/QuestLog/Tracker/QuestTracker",
+        how = "found by name under the root, holds the entries",
+    },
+    InitTracker = {
+        kind = "function", name = "InitTracker", asset = "/Game/Moz/Journal/QuestLog/Tracker/QuestTracker",
+        how = "RegisterHook, extra entries are filled after it runs",
+    },
+    EntryClassPath = {
+        kind = "class", name = "/Game/Moz/Journal/QuestLog/Tracker/QuestTrackerEntry.QuestTrackerEntry_C",
+        asset = "/Game/Moz/Journal/QuestLog/Tracker/QuestTrackerEntry", how = "StaticFindObject, creates extra entries",
+    },
+    EntryClass = {
+        kind = "class", name = "QuestTrackerEntry_C", asset = "/Game/Moz/Journal/QuestLog/Tracker/QuestTrackerEntry",
+        how = "prefix of the entries' object names",
+    },
+    EntryInfo = {
+        kind = "widget", name = "Info", asset = "/Game/Moz/Journal/QuestLog/Tracker/QuestTrackerEntry",
+        how = "RichTextBlock found by name, its text style is copied to the scroll hint",
+    },
+    InitTrackerParts = {
+        kind = "function", name = "InitTrackerParts", asset = "/Game/Moz/Journal/QuestLog/Tracker/QuestTrackerEntry",
+        how = "called on extra entries with a quest and part",
+    },
+    EntryQuestID = {
+        kind = "property", name = "QuestID", asset = "/Game/Moz/Journal/QuestLog/Tracker/QuestTrackerEntry",
+        how = "read to tell which quests the built-in entries show",
+    },
+    ComponentClassPath = {
+        kind = "class", name = "/Game/Blueprints/PlayerComponents/C_PlayerComponent.C_PlayerComponent_C",
+        asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent", how = "probe signatures",
+    },
+    ComponentClass = {
+        kind = "class", name = "C_PlayerComponent_C", asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent",
+        how = "FindAllOf, the player's quest component",
+    },
+    QuestLog = {
+        kind = "property", name = "QuestLog", asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent",
+        how = "array of quest log entries, read as comp.QuestLog",
+    },
+    QuestLogQuestField = {
+        kind = "property", name = "Quest_", prefix = true, asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent",
+        how = "struct field found by prefix, the full name ends in a GUID",
+    },
+    QuestLogPartField = {
+        kind = "property", name = "Part_", prefix = true, asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent",
+        how = "struct field found by prefix",
+    },
+    QuestLogTagsField = {
+        kind = "property", name = "Tags_", prefix = true, asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent",
+        how = "struct field found by prefix",
+    },
+    SetTrackedQuest = { kind = "function", name = "SetTrackedQuest", asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent", how = "probe" },
+    GetTrackedQuest = { kind = "function", name = "GetTrackedQuest", asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent", how = "probe" },
+    RemoveTrackedQuest = { kind = "function", name = "RemoveTrackedQuest", asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent", how = "probe" },
+    StartQuest = { kind = "function", name = "Start Quest", asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent", how = "probe" },
+    AdvanceQuest = { kind = "function", name = "Advance Quest", asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent", how = "probe" },
+    SlotClassPath = {
+        kind = "class", name = "/Game/Moz/Journal/QuestLog/QuestLogSlot.QuestLogSlot_C",
+        asset = "/Game/Moz/Journal/QuestLog/QuestLogSlot", how = "probe signatures",
+    },
+    SetTrackerCheckedState = { kind = "function", name = "SetTrackerCheckedState", asset = "/Game/Moz/Journal/QuestLog/QuestLogSlot", how = "probe" },
+    TrackQuestCheckbox = {
+        kind = "function",
+        name = "BndEvt__QuestLogSlot_TrackQuest_K2Node_ComponentBoundEvent_4_CheckBoxStateChanged__DelegateSignature",
+        asset = "/Game/Moz/Journal/QuestLog/QuestLogSlot", how = "probe",
+    },
+    ScrollStylePackage = {
+        kind = "asset", name = "/Game/Moz/CommonUI/W_ScrollBox_Master",
+        how = "LoadAsset, the game's scroll box style is copied onto the tracker's scroll area",
+    },
+    GameplayTags = { kind = "engine", name = "GameplayTags", how = "FGameplayTagContainer field" },
+    TagName = { kind = "engine", name = "TagName", how = "FGameplayTag field" },
+    DefaultTextStyleOverride = { kind = "engine", name = "DefaultTextStyleOverride", how = "RichTextBlock property" },
+    ScrollBoxClass = { kind = "engine", name = "/Script/UMG.ScrollBox", how = "StaticConstructObject and FindAllOf" },
+    VerticalBoxClass = { kind = "engine", name = "/Script/UMG.VerticalBox", how = "StaticConstructObject" },
+    SizeBoxClass = { kind = "engine", name = "/Script/UMG.SizeBox", how = "StaticConstructObject" },
+    TextBlockClass = { kind = "engine", name = "/Script/UMG.TextBlock", how = "StaticConstructObject" },
+    WidgetBlueprintLibrary = {
+        kind = "engine", name = "/Script/UMG.Default__WidgetBlueprintLibrary",
+        how = "StaticFindObject, its Create makes the extra entries",
+    },
+    ScrollWidgetStyle = { kind = "engine", name = "WidgetStyle", how = "ScrollBox property copied from the game's scroll box" },
+    ScrollBarStyle = { kind = "engine", name = "WidgetBarStyle", how = "ScrollBox property copied from the game's scroll box" },
+    ScrollbarPadding = { kind = "engine", name = "ScrollbarPadding", how = "ScrollBox property copied from the game's scroll box" },
+    RichTextBlockClass = { kind = "engine", name = "/Script/UMG.RichTextBlock", how = "StaticConstructObject, the hint line copies the entries' Info block" },
+    TextStyleSet = { kind = "engine", name = "TextStyleSet", how = "RichTextBlock property copied from the entry's Info block" },
+    DecoratorClasses = { kind = "engine", name = "DecoratorClasses", how = "RichTextBlock property copied from the entry's Info block" },
+    OverrideDefaultStyle = { kind = "engine", name = "OverrideDefaultStyle", how = "RichTextBlock property copied from the entry's Info block" },
+    InputSettings = { kind = "engine", name = "/Script/Engine.Default__InputSettings", how = "StaticFindObject, AddActionMapping registers the scroll actions and ActionMappings is read back" },
+    InputPageClass = {
+        kind = "class", name = "InputSettingsPage_C", asset = "/Game/UI/OptionsMenu/Pages/InputSettingsPage",
+        how = "FindAllOf, then the scroll key rebind rows are inserted",
+    },
+    InputRowClass = { kind = "class", name = "InputRow_C", asset = "/Game/UI/OptionsMenu/InputRow", how = "class of the rebind row, copied from the page" },
+    ActionMappingClass = {
+        kind = "class", name = "StyledActionMapping_C", asset = "/Game/UI/OptionsMenu/StyledAutoSettings/Input/StyledActionMapping",
+        how = "the AutoSettings rebind control, its ActionName set to a scroll action",
+    },
+    RowLabelVariable = { kind = "property", name = "Label", asset = "/Game/UI/OptionsMenu/InputRow", how = "row label text variable" },
+    RowLabelText = { kind = "widget", name = "LabelText", asset = "/Game/UI/OptionsMenu/InputRow", how = "TextBlock found by name in the rebind row" },
+    -- The pak patches the quest limit in Blueprint bytecode. Each is an EX_IntConst (0x1D) with operand 3.
+    PatchSlotCheckbox = {
+        kind = "bytecode", name = "QuestLogSlot track checkbox: Less_IntInt(GetTrackedCount, 3)",
+        asset = "/Game/Moz/Journal/QuestLog/QuestLogSlot", offset = 6026, bytes = "1d03000000",
+        how = "pak/patch.py",
+    },
+    PatchSetTrackedQuest = {
+        kind = "bytecode", name = "C_PlayerComponent.SetTrackedQuest: Length(TrackedQuests) < 3",
+        asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent", offset = 332710, bytes = "1d03000000",
+        how = "pak/patch.py",
+    },
+    PatchStartQuest = {
+        kind = "bytecode", name = "C_PlayerComponent.Start Quest: Length(TrackedQuests) >= 3",
+        asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent", offset = 174772, bytes = "1d03000000",
+        how = "pak/patch.py",
+    },
+    PatchAdvanceQuest = {
+        kind = "bytecode", name = "C_PlayerComponent.Advance Quest: Length(TrackedQuests) >= 3",
+        asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent", offset = 182908, bytes = "1d03000000",
+        how = "pak/patch.py",
+    },
+    _config = {
+        TrackedTag = "tag",
+    },
+}

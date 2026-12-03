@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Builds dist/snmas-mods-<version>.zip: install.ps1 and uninstall.ps1 at the top, everything else in snmas-mods/.
+#   --ue4ss <UE4SS_v4.0.0.zip>   bundles the official UE4SS zip unmodified. Its sha256 must match UE4SS_SHA256.
+#   --quest-pak <pak>            bundles the quest limit pak. It holds patched game files.
+#   --mods <name,name>           ships only the listed mods, plus shared/SNMASCommon. Default is every mod but TestDriver.
+set -euo pipefail
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+UE4SS_ZIP=""
+QUEST_PAK=""
+ONLY=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --ue4ss) UE4SS_ZIP=$(realpath "$2"); shift 2 ;;
+        --mods) ONLY=",$2,"; shift 2 ;;
+        --quest-pak) QUEST_PAK=$(realpath "$2"); shift 2 ;;
+        *) echo "unknown option $1" >&2; exit 2 ;;
+    esac
+done
+
+# sha256 of UE4SS_v4.0.0.zip, from the GitHub release. install.ps1 pins the same value.
+UE4SS_SHA256=251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45
+UE4SS_NAME=UE4SS_v4.0.0.zip
+if [ -n "$UE4SS_ZIP" ]; then
+    actual=$(sha256sum "$UE4SS_ZIP" | cut -d' ' -f1)
+    [ "$actual" = "$UE4SS_SHA256" ] || { echo "UE4SS zip sha256 is $actual, expected $UE4SS_SHA256" >&2; exit 1; }
+fi
+
+VERSION=$(cat "$REPO/VERSION")
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+PAYLOAD=$STAGE/snmas-mods
+WIN64=$PAYLOAD/Win64
+mkdir -p "$WIN64/ue4ss/Mods"
+
+cp "$REPO/windows/install.ps1" "$REPO/windows/uninstall.ps1" "$STAGE/"
+cp -r "$REPO/mods/shared" "$WIN64/ue4ss/Mods/"
+LINES=""
+for dir in "$REPO"/mods/SNMAS_*/; do
+    name=$(basename "$dir")
+    # Dev-only, never shipped.
+    [ "$name" = SNMAS_TestDriver ] && continue
+    [ -z "$ONLY" ] || [[ "$ONLY" == *",$name,"* ]] || continue
+    mkdir -p "$WIN64/ue4ss/Mods/$name"
+    # Only what UE4SS loads. Probes, saves, backups and the pak sources stay out.
+    cp -r "$dir/Scripts" "$WIN64/ue4ss/Mods/$name/"
+    # Diagnostics is for finding problems, so players turn it on themselves.
+    if [ "$name" = SNMAS_Diagnostics ]; then LINES+="$name : 0"$'\r\n'; else LINES+="$name : 1"$'\r\n'; fi
+done
+if [ -n "$ONLY" ]; then
+    for want in ${ONLY//,/ }; do
+        [ -d "$WIN64/ue4ss/Mods/$want" ] || { echo "--mods: no shippable mod $want" >&2; exit 2; }
+    done
+fi
+find "$WIN64" \( -name '*.tsv' -o -name '*.bak' -o -name '*.pre-*' \) -delete
+printf '%s' "$LINES" > "$PAYLOAD/mods.txt.add"
+
+if [ -n "$UE4SS_ZIP" ]; then
+    cp "$UE4SS_ZIP" "$PAYLOAD/$UE4SS_NAME"
+    echo "$UE4SS_SHA256  $UE4SS_NAME" > "$PAYLOAD/$UE4SS_NAME.sha256"
+    # MIT requires the notice to travel with copies. Read from the zip, so the zip itself stays untouched.
+    unzip -p "$UE4SS_ZIP" ue4ss/LICENSE > "$PAYLOAD/UE4SS-LICENSE"
+    SUFFIX="-with-ue4ss"
+else
+    SUFFIX=""
+fi
+
+if [ -n "$QUEST_PAK" ]; then
+    mkdir -p "$PAYLOAD/Paks/~mods"
+    cp "$QUEST_PAK" "$QUEST_PAK.gamesize" "$PAYLOAD/Paks/~mods/"
+fi
+
+cp "$REPO/config/Engine.ini.override" "$REPO/LICENSE" "$PAYLOAD/"
+# One line per shipped mod, so INSTALL.txt never describes a mod the zip leaves out.
+MODLIST=""
+while IFS= read -r line; do
+    mod=${line%% :*}
+    [ -n "$mod" ] || continue
+    case "$mod" in
+        SNMAS_Perf) d="F9 turns it on or off. A message shows at the main menu." ;;
+        SNMAS_LoadoutScroll) d="No keys. The mouse wheel stops switching loadouts while a menu is open." ;;
+        SNMAS_LoadoutWheel) d="A radial loadout wheel and loadout icons in the inventory." ;;
+        SNMAS_UIScale) d="No keys. Scales the interface for large monitors." ;;
+        SNMAS_QuestTracker) d="[ and ] scroll the quest tracker when it holds many quests. Rebind them in Options > Input." ;;
+        SNMAS_Benchmark) d="End starts a camera flyover that measures frame rate." ;;
+        SNMAS_ModManager) d="A Mods button in the title screen's main menu switches mods on or off." ;;
+        SNMAS_Diagnostics) d="Off by default. Measures what slows the game down. Set its line in mods.txt to 1 to use it." ;;
+        *) d="" ;;
+    esac
+    MODLIST+="- $mod: $d"$'\n'
+done < <(tr -d '\r' < "$PAYLOAD/mods.txt.add")
+python3 -I - "$REPO/docs/INSTALL.txt" "$PAYLOAD/INSTALL.txt" "$MODLIST" <<'PY'
+import sys
+src, dst, mods = sys.argv[1:4]
+open(dst, "w").write(open(src).read().replace("@MODLIST@\n", mods))
+PY
+
+mkdir -p "$REPO/dist"
+OUT=$REPO/dist/snmas-mods-$VERSION$SUFFIX.zip
+rm -f "$OUT"
+(cd "$STAGE" && zip -qr "$OUT" .)
+echo "$OUT"

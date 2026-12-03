@@ -1,0 +1,12 @@
+config.user.lua
+dist/
+*.log
+mods/SNMAS_Benchmark/bench-*.tsv
+mods/SNMAS_Benchmark/request.txt
+mods/SNMAS_Benchmark/routes.txt
+mods/SNMAS_Benchmark/state.txt
+__pycache__/
+quest-probe-*.txt
+*.tsv
+uiscale.txt
+tools/local.env

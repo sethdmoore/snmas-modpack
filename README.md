@@ -1,0 +1,57 @@
+# snmas-modpack
+
+UE4SS Lua mods for [Swords 'n Magic and Stuff](https://store.steampowered.com/app/810040/Swords_n_Magic_and_Stuff/) (Unreal Engine 4.26).
+
+## Mods
+
+- `SNMAS_Perf`: lowers how often distant objects update, and tunes engine settings. A busy area went from 60 to 140 FPS.
+- `SNMAS_LoadoutScroll`: stops the mouse wheel from switching loadouts while a menu is open, so the wheel only scrolls the menu.
+- `SNMAS_LoadoutWheel`: a radial loadout wheel and loadout icons in the inventory.
+- `SNMAS_UIScale`: interface scale for large monitors.
+- `SNMAS_QuestTracker`: track more quests at once, with a scrolling tracker.
+- `SNMAS_Benchmark`: repeatable camera flyover that measures frame rate. It may show places you have not reached, so it asks first. Start it from the Video settings page, or press `End`.
+- `SNMAS_ModManager`: a Mods button in the title screen's main menu. It switches mods on and off, and the change applies after a restart. Not tested in game yet.
+- `SNMAS_Diagnostics`: off by default. Measures which objects slow the game down.
+- `shared/SNMASCommon`: helpers the mods share.
+
+## Install on Windows
+
+- Extract the whole zip.
+- Right-click `install.ps1` and choose "Run with PowerShell".
+- Start the game.
+
+## Install on Linux
+
+- Use the same files as on Windows. `install.ps1` does not run on Linux, so follow `docs/INSTALL.txt` (it ships in the zip) to copy `snmas-mods/Win64` into the game's `SNM2020/Binaries/Win64`.
+- In Steam, open the game's Properties and set the launch option to `WINEDLLOVERRIDES="dwmapi=n,b" %command%`.
+
+## Turn a mod off
+
+- Open `SNM2020/Binaries/Win64/ue4ss/Mods/mods.txt`.
+- Change `SNMAS_Perf : 1` to `SNMAS_Perf : 0`, then restart the game.
+
+## Uninstall
+
+- Windows: right-click `uninstall.ps1` and choose "Run with PowerShell". It undoes only what the install changed.
+- Linux: see "Uninstall by hand" in `docs/INSTALL.txt`.
+
+## Co-op
+
+- The mods change only your own game, so each player can install different mods.
+- Co-op is not tested yet.
+
+## Develop
+
+- `make lint test` checks syntax and runs the mods against mock game objects.
+- `make verify` checks every game name the mods use against the installed game, and suggests close matches after a game update. Set `SNMAS_GAME_DIR` to the game folder that holds `SNM2020/`, and `REPAK` to a [repak](https://github.com/trumank/repak) binary if it is not on PATH.
+- Each mod lists its game names in `Scripts/names.lua`. Code reads names from there, so one place holds every dependency.
+- `make pak` builds the quest limit pak from your own game files. It never ships in the zip.
+- `make dist` builds `dist/snmas-mods-<version>.zip`, with `install.ps1` and `uninstall.ps1` at the top. Add `UE4SS_ZIP=<UE4SS_v4.0.0.zip>` to bundle the UE4SS zip, `QUEST_PAK=1` to bundle the quest pak, which holds patched game files, and `MODS=SNMAS_Perf,SNMAS_LoadoutScroll` to ship only those mods.
+- `mods/SNMAS_TestDriver` is dev-only and never ships. It runs scripted input and checks from `cmd.txt` for agents. Copy it into the game's `Mods/` by hand, then drive it with `tools/drive.sh`.
+- `make install-dev` links the repo's mods and pak into the game, and `make uninstall-dev` removes the links. With `EnableAutoReloadingLuaMods = 1` in `UE4SS-settings.ini`, edits reload in game.
+
+## License
+
+- `SPDX-License-Identifier: 0BSD`, see `LICENSE`.
+- The `with-ue4ss` zip bundles [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS), which is MIT licensed, as `UE4SS_v4.0.0.zip` with the official release's sha256 `251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45`. `UE4SS-LICENSE` ships next to it, as MIT requires. Check the zip with `Get-FileHash -Algorithm SHA256` on Windows or `sha256sum` on Linux. `build/package.sh` and `install.ps1` both refuse a different hash.
+- With `EnableAutoReloadingLuaMods = 1` in `UE4SS-settings.ini`, a mod reloads in game when its `Scripts` folder changes.

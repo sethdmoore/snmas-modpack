@@ -1,0 +1,63 @@
+return {
+    -- Input actions this mod registers. Both show up on the Input settings page and can be rebound there.
+    -- The keys below are only the defaults. The game binds neither G nor B.
+    WheelAction = "LoadoutWheel",
+    WheelLabel = "Loadout Wheel",
+    WheelDefaultKey = "G",
+    PickerAction = "LoadoutIconPicker",
+    PickerLabel = "Loadout Icon (wheel open)",
+    PickerDefaultKey = "B",
+
+    -- One action per loadout slot, "LoadoutSlot1" to "LoadoutSlot9", that switches to that loadout. They show up on the
+    -- Input settings page as "Loadout 1" to "Loadout 9" and can be rebound there. The defaults are Shift plus the number
+    -- row. Both the number key and Shift also drive the game's own Hotbar and Dodge, see docs/loadout-wheel.md.
+    SlotAction = "LoadoutSlot",
+    SlotLabel = "Loadout ",
+    SlotKeys = { "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine" },
+    SlotDefaultShift = true,
+
+    -- How often the bound keys are checked while the wheel is closed, and while it or the picker is open.
+    PollMs = 40,
+    OpenPollMs = 16,
+    -- The bound keys are read again from the player's input mappings this often, to follow rebinding.
+    KeyRefreshSeconds = 3,
+
+    -- The Edit loadout icons row on the Gameplay page. While it is unchecked the picker key does nothing.
+    EditIconsLabel = "Edit loadout icons",
+    EditIconsDefault = true,
+
+    -- Wheel layout in slate units, so it scales with the UI scale. Radius is the distance from the screen center to
+    -- each slot, RingSize the diameter of the ring under them (the R hotbar's proportions), DeadZone the mouse
+    -- distance from the center that still means "no loadout".
+    WheelRadius = 200,
+    WheelRingSize = 270,
+    WheelIconSize = 56,
+    WheelDeadZone = 40,
+    WheelHoverScale = 1.18,
+    LabelSize = 26,
+
+    -- The loadout icon controls in the inventory's LOADOUTS box.
+    PanelIconSize = 32,
+    PanelFontSize = 14,
+    PanelPollMs = 33,
+    PanelRefreshSeconds = 0.5,
+
+    -- Icon picker grid.
+    PickerColumns = 8,
+    PickerRows = 5,
+    PickerIconSize = 64,
+    -- "bag" offers only the icons of items in the bag, in the loadouts and the loadout's current icon, so no unseen item
+    -- shows. "all" offers every icon in the game's icon folder, which can show spoilers.
+    PickerSource = "bag",
+
+    -- Icon shown for a loadout with no icon chosen yet, cycled by loadout position.
+    DefaultIcons = {
+        "/Game/Textures/UI/Icons/Icon_IronSword.Icon_IronSword",
+        "/Game/Textures/UI/Icons/Weapon_Staff_Elderwood.Weapon_Staff_Elderwood",
+        "/Game/Textures/UI/Icons/Icon_Bow_Cobalt.Icon_Bow_Cobalt",
+        "/Game/Textures/UI/Icons/Icon_Pickaxe_Copper.Icon_Pickaxe_Copper",
+    },
+
+    ShowMessages = true,
+    MessageSeconds = 2,
+}

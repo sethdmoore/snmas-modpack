@@ -1,0 +1,38 @@
+SNMAS mods for Swords 'n Magic and Stuff
+
+Windows
+1. Extract the whole zip
+2. Right-click install.ps1 and choose "Run with PowerShell"
+3. Start the game.
+To remove the mods, right-click uninstall.ps1 and choose "Run with PowerShell".
+
+Linux (Steam with Proton), or installing by hand
+1. A zip named "with-ue4ss" holds UE4SS_v4.0.0.zip, the official release unmodified (sha256 251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45).
+   Check it with Get-FileHash -Algorithm SHA256 (Windows) or sha256sum (Linux). Otherwise get it from
+   https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0. Extract it into <game>/SNM2020/Binaries/Win64
+2. Copy everything inside snmas-mods/Win64 into <game>/SNM2020/Binaries/Win64
+3. Open Win64/ue4ss/Mods/mods.txt and paste the lines from snmas-mods/mods.txt.add above the line "; Built-in keybinds"
+4. Linux only: in Steam, open the game's Properties and set Launch Options to:
+   WINEDLLOVERRIDES="dwmapi=n,b" %command%
+
+Optional, by hand: faster loading and sharper textures
+1. Close the game
+2. Open Engine.ini:
+   Windows: %LOCALAPPDATA%\SNM2020\Saved\Config\WindowsNoEditor\Engine.ini
+   Linux: <Steam library>/steamapps/compatdata/810040/pfx/drive_c/users/steamuser/AppData/Local/SNM2020/Saved/Config/WindowsNoEditor/Engine.ini
+3. Paste the contents of snmas-mods/Engine.ini.override at the end
+
+Settings
+- Every mod's settings are in its Scripts\config.lua
+- To turn a mod off, change its line in Win64/ue4ss/Mods/mods.txt from ": 1" to ": 0"
+
+Mods in this zip
+@MODLIST@
+
+Multiplayer
+- The mods change only your own game
+- Not tested in co-op yet
+
+Uninstall by hand
+- Delete the SNMAS_* folders and shared/SNMASCommon from Win64/ue4ss/Mods, and their lines in mods.txt
+- To remove UE4SS too, delete Win64/dwmapi.dll and Win64/ue4ss

@@ -1,0 +1,12 @@
+
+[SystemSettings]
+; Loading budgets in ms per frame. The game ships 0.05 to 0.2, the 4.26 engine defaults are 1 to 15.
+s.AsyncLoadingTimeLimit=3.0
+s.PriorityAsyncLoadingExtraTime=15.0
+s.LevelStreamingActorsUpdateTimeLimit=3.0
+s.PriorityLevelStreamingActorsUpdateExtraTime=5.0
+s.UnregisterComponentsTimeLimit=1.0
+s.LevelStreamingComponentsUnregistrationGranularity=5
+; Texture pool in MB. High texture quality ships 800. LimitPoolSizeToVRAM caps it to free VRAM.
+r.Streaming.PoolSize=3000
+r.Streaming.LimitPoolSizeToVRAM=1
