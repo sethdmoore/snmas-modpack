@@ -4,16 +4,28 @@ local MODS = arg[1]
 package.path = MODS .. "/shared/?/?.lua;" .. package.path
 -- MOCK_GPU=<preset> runs SNMAS_Perf with that GpuPreset and an 80 percent resolution scale.
 local realDofile = dofile
-if os.getenv("MOCK_GPU") or os.getenv("MOCK_SHADOW") or os.getenv("MOCK_WX") or os.getenv("MOCK_LOAD") or os.getenv("MOCK_MENUCAP") then
+local perfEnv = os.getenv("MOCK_GPU") or os.getenv("MOCK_HB") or os.getenv("MOCK_HBHOOK") or os.getenv("MOCK_SHADOW") or os.getenv("MOCK_WX") or os.getenv("MOCK_LOAD") or os.getenv("MOCK_MENUCAP") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_NETRATE") or os.getenv("MOCK_EXEMPT")
+if true then
   function dofile(path)
     local cfg = realDofile(path)
-    if path:find("SNMAS_Perf", 1, true) and path:find("config.lua", 1, true) then
+    if perfEnv and path:find("SNMAS_Perf", 1, true) and path:find("config.lua", 1, true) then
       cfg.GpuPreset, cfg.ScreenPercentage = os.getenv("MOCK_GPU"), 80
       if os.getenv("MOCK_MENUCAP") then cfg.MenuFrameCap = 60 end
+      if MP_P2 or os.getenv("MOCK_MP") or os.getenv("MOCK_CLIENT") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_EXEMPT") or os.getenv("MOCK_HB") then cfg.CoopMaxRescanPerFrame = 100 end
+      if os.getenv("MOCK_MPCOSMETIC") then cfg.CoopThrottleReplicated = false end
+      if os.getenv("MOCK_HB") then cfg.HealthBarTimer = true end
+      if os.getenv("MOCK_HBHOOK") then cfg.HealthBarIdleSeconds = 0 end
+      if os.getenv("MOCK_EXEMPT") then cfg.CoopRemoteExempt = { RPGCharacterMovementComponent = true } end
+      if os.getenv("MOCK_NETRATE") then
+        cfg.NetUpdateByDistance, cfg.NetUpdateClasses, cfg.CoopMaxRescanPerFrame = true, { ["BP_AI_NPC_C"] = true }, 100
+      end
     end
     if os.getenv("MOCK_SHADOW") and path:find("SNMAS_Perf", 1, true) and path:find("config.lua", 1, true) then
       cfg.ShadowPreset = os.getenv("MOCK_SHADOW")
       if os.getenv("MOCK_SHADOW_GPU") then cfg.GpuPreset = os.getenv("MOCK_SHADOW_GPU") end
+    end
+    if path:find("SNMAS_Diagnostics", 1, true) and path:find("config.lua", 1, true) then
+      cfg.Hotkeys = not os.getenv("MOCK_NOHOTKEYS")
     end
     if os.getenv("MOCK_WX") and path:find("SNMAS_Diagnostics", 1, true) and path:find("config.lua", 1, true) then
       cfg.TimeProperty = "Time"
@@ -45,6 +57,11 @@ function ExecuteInGameThreadAfterFrames(n, f) if AB_LIVE then f() elseif AB_QUEU
 function LoopInGameThreadAfterFrames(n, f) stepFn = f return 1 end
 function LoopInGameThreadWithDelay(ms, f) delayFns[#delayFns+1] = f return 2 end
 function ExecuteInGameThreadWithDelay(ms, f) timers[#timers+1] = f end
+HOOKS = {}
+-- UE4SS v4.0.0 runs the pre callback of a script hook on a Blueprint event and never the post callback (live test).
+-- A mod that passes one function gets it as the pre callback.
+function RegisterHook(path, pre, post) HOOKS[path] = { pre = pre, post = post } end
+function FireHook(path, ctx) local h = HOOKS[path] if h and h.pre then h.pre(ctx) end end
 function RegisterLoadMapPostHook(f) MAPHOOK = f end
 function RegisterLoadMapPreHook(f) PREHOOK = f end
 local nextAddr = 1
@@ -57,6 +74,8 @@ local function Obj(cls, props)
     GetClass=function(s) return {GetFName=function() return {ToString=function() return s.cls end} end} end,
     GetOwner=function(s) return s.owner end,
     GetComponentTickInterval=function(s) return s.iv or 0 end, SetComponentTickInterval=function(s,v) s.iv=v end,
+    GetActorTickInterval=function(s) return s.aiv or 0 end, SetActorTickInterval=function(s,v) s.aiv=v end, SetActorTickEnabled=function(s,v) s.aen=v end,
+    GetUserWidgetObject=function(s) return s.widget end,
     GetDistanceTo=function(s,p) return s.dist end,
     K2_GetActorLocation=function(s) LOCCALLS=(LOCCALLS or 0)+1 return {X=s.dist or 0, Y=0, Z=0} end,
     WasRecentlyRendered=function(s) return s.owner and s.owner.dist % 20 == 0 end,
@@ -73,17 +92,27 @@ end
 local pawn = Obj("BP_Player_C", {dist=0})
 local pc = Obj("PC")
 local comps = {}
+npcs = {}
 for i=1,3000 do
-  local a = Obj("BP_AI_NPC_C", {dist = i*10})
+  local a = Obj("BP_AI_NPC_C", {dist = i*10, NetUpdateFrequency = 60, MinNetUpdateFrequency = 2})
+  npcs[#npcs+1] = a
   comps[#comps+1] = Obj("SkeletalMeshComponent", {owner=a})
   comps[#comps+1] = Obj("RPGCharacterMovementComponent", {owner=a})
   comps[#comps+1] = Obj("ParticleSystemComponent", {owner=a})
-  comps[#comps+1] = Obj("WidgetComponent", {owner=a})
+  comps[#comps+1] = Obj("WidgetComponent", {owner=a, widget=Obj("Widget_AI_Healthbar_C", {timer=0.0166, TargetActor=a})})
 end
 PPV = nil
-if os.getenv("MOCK_MP") or os.getenv("MOCK_CLIENT") then MP_P2 = Obj("BP_PlayerCharacter_C", {dist=20000}) end
+if os.getenv("MOCK_MP") or os.getenv("MOCK_CLIENT") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_NETRATE") or os.getenv("MOCK_EXEMPT") then MP_ON = not os.getenv("MOCK_MPLATE") MP_P2 = Obj("BP_PlayerCharacter_C", {dist=35000}) end
+if MP_P2 then
+  local ctl = Obj("BP_PlayerController_C", {dist=30000})
+  for _, owner in ipairs({ MP_P2, ctl }) do
+    for _, cls in ipairs({ "RPGCharacterMovementComponent", "SkeletalMeshComponent", "BehaviorTreeComponent" }) do
+      comps[#comps + 1] = Obj(cls, {owner = owner, isPlayerPart = true})
+    end
+  end
+end
 if os.getenv("MOCK_CLIENT") then IS_SERVER = false end
-function FindAllOf(n) if n=="BP_PlayerCharacter_C" then return MP_P2 and {pawn, MP_P2} or {} end if n=="PostProcessVolume" then if not PPV then PPV = Obj("PostProcessVolume", {bUnbound=true}); PPV.AddOrUpdateBlendable=function(s, m, w) s.w=w end end return {PPV} end local r={} for _,c in ipairs(comps) do if c.cls==n then r[#r+1]=c end end return r end
+function FindAllOf(n) if n=="Widget_AI_Healthbar_C" then local r={} for _,c in ipairs(comps) do if c.widget then r[#r+1]=c.widget end end return r end if n=="BP_AI_NPC_C" then return npcs end if n=="BP_PlayerCharacter_C" then return MP_ON and {pawn, MP_P2} or {} end if n=="PostProcessVolume" then if not PPV then PPV = Obj("PostProcessVolume", {bUnbound=true}); PPV.AddOrUpdateBlendable=function(s, m, w) s.w=w end end return {PPV} end local r={} for _,c in ipairs(comps) do if c.cls==n then r[#r+1]=c end end return r end
 function StaticFindObject(p)
   if p:find(":SetErrorMessage") then
     local f = Obj("Function")
@@ -101,20 +130,34 @@ WXSEQ = {}
 WX = Obj("BP_WeatherManager_C", {CurrentWeather = 1, OnRep_CurrentWeather = function(s) WXSEQ[#WXSEQ + 1] = s.CurrentWeather end})
 TMSEQ = {}
 TM = Obj("NewTimeManager_C", {Time = 14.25, OnRep_Time = function(s) TMSEQ[#TMSEQ + 1] = s.Time end})
-function FindFirstOf(n) if n == "BP_WeatherManager_C" then return WX elseif n == "NewTimeManager_C" then return TM end end
+function FindFirstOf(n) if n == "Widget_AI_Healthbar_C" then return comps[4].widget elseif n == "BP_WeatherManager_C" then return WX elseif n == "NewTimeManager_C" then return TM end end
 function LoadAsset() end
 local cv = {}
 package.preload.UEHelpers = function() return {
+  GetGameStateBase=function()
+    if not MP_ON then return { PlayerArray = { {IsValid=function() return true end, GetPawn=function() return pawn end} } } end
+    return { PlayerArray = { {IsValid=function() return true end, GetPawn=function() return pawn end},
+                             {IsValid=function() return true end, GetPawn=function() return MP_P2 end} } }
+  end,
   GetPlayer=function() return pawn end, GetPlayerController=function() return pc end,
   GetWorld=function() return {GetFullName=function() return MAPNAME or "World /Game/Maps/Tirawyn.Tirawyn" end} end,
   GetKismetSystemLibrary=function() return {
     GetConsoleVariableIntValue=function(_, n) return cv[n] or 0 end, IsStandalone=function() return false end, IsServer=function() return IS_SERVER ~= false end,
     GetConsoleVariableFloatValue=function(_, n) return cv[n] or 0.5 end,
+    K2_IsTimerActive=function(_, w, f) assert(f == "HealthChange") return w.timer ~= nil end,
+    K2_SetTimer=function(_, w, f, t, l, a, b) assert(f == "HealthChange" and l == true and select('#', _, w, f, t, l, a, b) == 7) w.timer = t return {} end,
+    K2_ClearTimer=function(_, w, f) assert(f == "HealthChange") w.timer = nil end,
     ExecuteConsoleCommand=function(_, w, c) local n, v = c:match("^(%S+) (%S+)$"); cv[n]=tonumber(v) end} end,
   GetGameplayStatics=function() return {GetWorldDeltaSeconds=function() return 0.011 end, GetRealTimeSeconds=function() T=(T or 0)+((cv["Slate.EnableGlobalInvalidation"]==1) and 1.0 or 1.2) return T end} end } end
 SHARED = {}
 ModRef = { SetSharedVariable=function(_, k, v) SHARED[k]=v end, GetSharedVariable=function(_, k) return SHARED[k] end }
 LoadMods()
+if os.getenv("MOCK_NOHOTKEYS") then
+  local bound = {}
+  for _, k in ipairs({ "F3", "F4", "F5", "F6", "F7", "F8" }) do if RAWBINDS[k] then bound[#bound + 1] = k end end
+  print("default hotkeys bound:", #bound)
+  os.exit(0)
+end
 if arg[2] == "reload" then
   for _, f in ipairs(delayFns) do f() end
   for i=1,300 do stepFn() end
@@ -149,8 +192,87 @@ ghost._pp.bEnabled = true
 binds.F4() print("ghost pp enabled after F4:", ghost._pp.bEnabled, LASTMSG)
 binds.F4() print("ghost pp enabled after 2nd F4:", ghost._pp.bEnabled, LASTMSG)
 print("location calls:", LOCCALLS) print("particle 40m en/iv:", pen(4000)) print("100m drawn:", pen(10000)) print("100.1m hidden:", pen(10010))
+if os.getenv("MOCK_MPLATE") then
+  print("late join before:", iv(27000, "RPGCharacterMovementComponent"))
+  MP_ON = true
+  CLK_OFF = CLK_OFF + 10
+  for i = 1, 1500 do stepFn() end
+  print("late join after near player 2:", iv(27000, "RPGCharacterMovementComponent"), "far:", iv(20000, "RPGCharacterMovementComponent"), "particle at 100.1 m en:", pen(10010))
+end
 if MP_P2 then
-  print("coop rpg at player 2:", iv(20000, "RPGCharacterMovementComponent"), "rpg far from both:", iv(30000, "RPGCharacterMovementComponent"), "skel 300m:", iv(30000, "SkeletalMeshComponent"))
+  -- Class searches run in a random order and passes are spread over frames, so give them time.
+  for i = 1, 2500 do stepFn() end
+  local touched, uro = 0, 0
+  for _, c in ipairs(comps) do
+    if c.isPlayerPart and ((c.iv or 0) ~= 0 or c.en == false or c._uro) then touched = touched + 1 end
+    if c.cls == "SkeletalMeshComponent" and c._uro then uro = uro + 1 end
+  end
+  print("player parts touched:", touched, "uro on:", uro, "async tick:", cv["tick.AllowAsyncTickDispatch"], "fx batch:", cv["FX.BatchAsync"])
+end
+if os.getenv("MOCK_NETRATE") then
+  MP_P2.dist = 80000
+  for i = 1, 2500 do stepFn() end
+  local function f(d) for _, n in ipairs(npcs) do if n.dist == d then return n.NetUpdateFrequency, n.MinNetUpdateFrequency end end end
+  print("net rates 50 m, 150 m, 300 m:", (f(5000)), (f(15000)), (f(30000)), "min at 300 m:", select(2, f(30000)))
+  MP_ON = false
+  CLK_OFF = CLK_OFF + 10
+  for i = 1, 2500 do stepFn() end
+  print("net rates after leaving co-op:", (f(5000)), (f(15000)), (f(30000)))
+end
+if os.getenv("MOCK_EXEMPT") then
+  for i = 1, 6000 do stepFn() end
+  print("exempt class near player 2:", iv(27000, "RPGCharacterMovementComponent"), "other class:", iv(27000, "SkeletalMeshComponent"))
+end
+if MP_P2 then
+  print("coop rpg at player 2:", iv(27000, "RPGCharacterMovementComponent"), "rpg far from both:", iv(20000, "RPGCharacterMovementComponent"), "skel 300m:", iv(20000, "SkeletalMeshComponent"))
+  print("near the host:", iv(5000, "RPGCharacterMovementComponent"))
+end
+if os.getenv("MOCK_MP") then
+  local function aiv(d) for _, n in ipairs(npcs) do if n.dist == d then return n.aiv end end end
+  MP_P2.aiv = nil
+  print("actor rules npc at 30 m, 80 m of player 2, 200 m from both:", aiv(3000), aiv(27000), aiv(20000), "player pawn actor:", MP_P2.aiv or 0)
+  local n
+  for _, x in ipairs(npcs) do if x.dist == 26500 then n = x end end
+  local function settleA() for i = 1, 1300 do stepFn() end end
+  settleA()
+  local z1 = n.aiv
+  n.dist = 24500 settleA()
+  local z2 = n.aiv
+  n.dist = 23500 settleA()
+  print("remote zone hysteresis 85 m, 105 m after in, 115 m of player 2:", z1, z2, n.aiv)
+  n.dist = 26500
+  local a
+  for _, c in ipairs(comps) do if c.cls == "RPGCharacterMovementComponent" and c.owner.dist == 9500 then a = c break end end
+  local function settle() for i = 1, 1300 do stepFn() end end
+  settle()
+  local r1 = a.iv or 0
+  a.owner.dist = 10500 settle()
+  local r2 = a.iv or 0
+  a.owner.dist = 11500 settle()
+  local r3 = a.iv or 0
+  a.owner.dist = 10500 settle()
+  print("hysteresis 95 m, 105 m after near, 115 m, back at 105 m:", r1, r2, r3, a.iv or 0)
+end
+local function wt(d) for _, c in ipairs(comps) do if c.owner.dist == d and c.cls == "WidgetComponent" then return c.widget.timer, c.iv end end end
+print("widget 10 m, 300 m:", select(2, wt(1000)), select(2, wt(30000)), "timers:", (wt(1000)), (wt(30000)))
+if os.getenv("MOCK_HBHOOK") then
+  for _, f in ipairs(delayFns) do f() end
+  local path = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar.Widget_AI_Healthbar_C:OnHealthChange"
+  assert(HOOKS[path].post == nil, "the post callback never runs live, so the mod must not rely on it")
+  local function w(d) for _, c in ipairs(comps) do if c.owner.dist == d and c.cls == "WidgetComponent" then return c.widget end end end
+  local near, far = w(1000), w(30000)
+  FireHook(path, { get = function() return near end }) FireHook(path, { get = function() return far end })
+  print("hook leaves the timer until the loop runs:", near.timer, far.timer)
+  for _, f in ipairs(delayFns) do f() end
+  print("hook near, far timers:", near.timer, far.timer)
+  for _, f in ipairs(delayFns) do f() end
+  print("after idle near, far timers:", tostring(near.timer), tostring(far.timer))
+  near.timer = 0.0166
+  binds.F9()
+  FireHook(path, { get = function() return near end })
+  for _, f in ipairs(delayFns) do f() end
+  print("hook while off leaves the game's timer:", near.timer)
+  os.exit(0)
 end
 print("skel 10m:", iv(1000,"SkeletalMeshComponent"), "40m:", iv(4000,"SkeletalMeshComponent"), "300m:", iv(30000,"SkeletalMeshComponent"))
 MAPNAME = "World /Game/Maps/Menus/PersistantMenu.PersistantMenu"
@@ -181,6 +303,10 @@ if os.getenv("MOCK_SHADOW") then
   print("shadow off:", cv["r.Shadow.MaxCSMResolution"], cv["r.Shadow.DistanceScale"], cv["r.Shadow.RadiusThreshold"], cv["r.DistanceFieldAO"])
 end
 local function pollAll() for _, f in ipairs(delayFns) do f() end end
+if not os.getenv("MOCK_WX") then
+  SHARED["SNMAS.perf.classcounts"] = "WidgetComponent=5;" pollAll()
+  SHARED["SNMAS.perf.classcounts"] = "WidgetComponent=9;" pollAll()
+end
 CLK_OFF = CLK_OFF + 1
 SHARED["SNMAS.test.keys"] = "F9"
 pollAll()
@@ -195,6 +321,8 @@ print("fake F9 second press:", LASTMSG)
 SHARED["SNMAS.test.keys"] = ""
 pollAll()
 print("off msg:", LASTMSG, "cvars:", cv["FX.BatchAsync"], cv["tick.AllowAsyncTickDispatch"])
+stepFn()
+print("widget timers after off:", (wt(1000)), (wt(30000)), "iv:", select(2, wt(30000)))
 stepFn()
 local partial=0 for _,c in ipairs(comps) do if (c.iv or 0)~=0 then partial=partial+1 end end
 print("after 1 frame of restore still throttled:", partial)

@@ -17,7 +17,7 @@ plain=$(cd "$TMP" && "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
 check "$plain" $'auto-on msg:\tPerformance mod ON\tcvars:\t1\t1\tnil'
 check "$plain" $'100m drawn:\tnil\t0\\.1'
 check "$plain" $'100\\.1m hidden:\tfalse'
-check "$plain" $'skel 10m:\tnil\t40m:\t0\\.033\t300m:\t0\\.5\ttrue\t2'
+check "$plain" $'skel 10m:\t0\\.01886[0-9]*\t40m:\t0\\.033\t300m:\t0\\.5\ttrue\t2'
 check "$plain" $'menu cap:\tnil\nmenu left cap:\tnil'
 menucap=$(cd "$TMP" && MOCK_MENUCAP=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
 check "$menucap" $'menu cap:\t60\nmenu left cap:\t0\\.5'
@@ -30,6 +30,8 @@ check "$plain" $'after full restore throttled:\t0\turo left on:\t0'
 check "$plain" $'widgets still hidden:\t0'
 check "$plain" $'ab msg:\tA/B test done\tslate after:\tnil'
 check "$plain" 'A/B mod:paused 0 -> 1'
+check "$plain" 'growth: BP_AI_NPC_C=3000 .*Widget_AI_Healthbar_C=3000 healthTimerActive=3000 clock=14.25'
+check "$plain" 'growth: tracked by SNMAS_Perf changed: WidgetComponent 5->9'
 if grep -q 'error:\|message failed\|stack traceback' <<<"$plain"; then echo "FAIL  errors in log"; fail=1; else echo "ok    no errors in log"; fi
 
 gpu=$(cd "$TMP" && MOCK_GPU=performance "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
@@ -54,11 +56,43 @@ check "$shg" $'shadow off:\t0\\.5\t0\\.5\t0\\.5\t0\\.5'
 if grep -qE '^    ShadowPreset = "(balanced|fast)"' mods/SNMAS_Perf/Scripts/config.lua; then echo "FAIL  ShadowPreset must default to game"; fail=1; else echo "ok    ShadowPreset defaults to game"; fi
 
 mp=$(cd "$TMP" && MOCK_MP=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
-check "$mp" $'coop rpg at player 2:\tnil\trpg far from both:\t0\\.066\tskel 300m:\t0\\.066'
+check "$mp" $'coop rpg at player 2:\t0\\.0333[0-9]*\trpg far from both:\t0\\.066\tskel 300m:\t0\\.15'
+check "$mp" $'near the host:\t0\\.01886[0-9]*'
+check "$mp" $'hysteresis 95 m, 105 m after near, 115 m, back at 105 m:\t0\\.01886[0-9]*\t0\\.01886[0-9]*\t0\\.066\t0\\.066'
+check "$mp" $'actor rules npc at 30 m, 80 m of player 2, 200 m from both:\t0\\.01886[0-9]*\t0\\.0333[0-9]*\t0\\.15\tplayer pawn actor:\t0'
+check "$mp" $'remote zone hysteresis 85 m, 105 m after in, 115 m of player 2:\t0\\.0333[0-9]*\t0\\.0333[0-9]*\t0\\.066'
+ex=$(cd "$TMP" && MOCK_EXEMPT=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$ex" $'exempt class near player 2:\t0\\.01886[0-9]*\tother class:\t0\\.0333[0-9]*'
+check "$plain" $'widget 10 m, 300 m:\t0\\.01886[0-9]*\t0\\.5\ttimers:\t0\\.0166\t0\\.0166'
+hb=$(cd "$TMP" && MOCK_HB=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$hb" $'timers:\t0\\.0166\t0\\.1\n'
+check "$hb" $'widget timers after off:\t0\\.0166\t0\\.0166'
+if grep -qE '^    HealthBarTimer = true' mods/SNMAS_Perf/Scripts/config.lua; then echo "FAIL  HealthBarTimer must default to false until the live test"; fail=1; else echo "ok    HealthBarTimer defaults to false"; fi
+hbh=$(cd "$TMP" && MOCK_HBHOOK=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$hbh" $'hook leaves the timer until the loop runs:\t0\\.0166\t0\\.0166'
+check "$hbh" $'hook near, far timers:\t0\\.05\t0\\.2\n'
+check "$hbh" $'after idle near, far timers:\tnil\tnil\n'
+check "$hbh" $'hook while off leaves the game\'s timer:\t0\\.0166'
+mpc=$(cd "$TMP" && MOCK_MPCOSMETIC=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$mpc" $'coop rpg at player 2:\tnil\trpg far from both:\tnil\tskel 300m:\tnil'
+net=$(cd "$TMP" && MOCK_NETRATE=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$net" $'net rates 50 m, 150 m, 300 m:\t53\t10\t2\tmin at 300 m:\t2'
+check "$net" $'net rates after leaving co-op:\t60\t60\t60'
+if grep -qE '^    NetUpdateByDistance = true' mods/SNMAS_Perf/Scripts/config.lua; then echo "FAIL  NetUpdateByDistance must default to false"; fail=1; else echo "ok    NetUpdateByDistance defaults to false"; fi
+mpl=$(cd "$TMP" && MOCK_MPLATE=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$mpl" $'late join before:\t0\\.066'
+check "$mpl" $'late join after near player 2:\t0\\.0333[0-9]*\tfar:\t0\\.066\tparticle at 100.1 m en:\tfalse'
+check "$mp" $'ghost light shadows:'
+check "$mp" $'player parts touched:\t0\turo on:\t0\tasync tick:\tnil\tfx batch:\t1'
 cl=$(cd "$TMP" && MOCK_CLIENT=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
 check "$cl" $'coop rpg at player 2:\tnil\trpg far from both:\tnil\tskel 300m:\tnil'
 check "$cl" 'playing as a client'
+check "$cl" $'player parts touched:\t0\turo on:\t0\tasync tick:\tnil\tfx batch:\t1'
 check "$plain" $'skel 10m:'
+
+nohk=$(cd "$TMP" && MOCK_NOHOTKEYS=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$nohk" $'default hotkeys bound:\t0'
+if grep -qE '^    Hotkeys = true' mods/SNMAS_Diagnostics/Scripts/config.lua; then echo "FAIL  Diagnostics Hotkeys must default to false"; fail=1; else echo "ok    Diagnostics Hotkeys defaults to false"; fi
 
 wx=$(cd "$TMP" && MOCK_WX=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
 check "$wx" $'wx ab:\t3,1$'

@@ -43,7 +43,16 @@ return {
         kind = "function", name = "OnRep_Time", asset = "/Game/Systems/TimeOfDay/NewTimeManager",
         how = "called by hand after setting the clock variable, because solo play never gets the replication call",
     },
+    HealthbarClass = {
+        kind = "class", name = "Widget_AI_Healthbar_C", asset = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar",
+        how = "FindAllOf in the growth probe, to count health bars with a running timer",
+    },
+    HealthTimerFunction = {
+        kind = "function", name = "HealthChange", asset = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar",
+        how = "the function the health bar's looping timer calls, passed to K2_IsTimerActive",
+    },
     _config = {
         ABCandidates = "cvars",
+        GrowthProbeClasses = "classkeys",
     },
 }

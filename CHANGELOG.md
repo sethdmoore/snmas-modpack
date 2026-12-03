@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Performance: NPC health bars no longer keep a 60 times a second timer running forever after the first hit. With F9 on, it slows to 20 times a second, 5 on far NPCs, and stops about 3 seconds after the last hit (checked in game). The red trail on a health bar eases a little slower.
 - The mods no longer take keys the game uses.
   - UI scale: PageUp, PageDown and the reset key are unbound. PageUp and PageDown move the game's camera height again. The Options slider still works.
   - Benchmark: End is unbound. Start it from the Video settings page, or set `StartKey` in its `config.lua`.

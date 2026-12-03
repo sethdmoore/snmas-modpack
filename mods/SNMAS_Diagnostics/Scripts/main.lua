@@ -515,8 +515,46 @@ local function TimeSweep()
     ExecuteInGameThreadAfterFrames(Config.WeatherSettleFrames, step)
 end
 
--- Real key presses come through RegisterKeyBind. The poll below also sees the TestDriver's fake keys, which that
+-- Real key presses come through RegisterKeyBind, only when Config.Hotkeys is set. The poll below also sees the TestDriver's fake keys, which that
 -- cannot, so a press is acted on once: on the rising edge, and never twice within HotkeyDedupeSeconds.
+-- Growth probe: object counts over time, to find what grows while FPS drifts.
+local probePrev = {}
+local function GrowthProbe()
+    local KSL = UEHelpers.GetKismetSystemLibrary()
+    local fn = N.HealthTimerFunction.name
+    local names, parts = {}, {}
+    for k in pairs(Config.GrowthProbeClasses) do names[#names + 1] = k end
+    table.sort(names)
+    for _, name in ipairs(names) do
+        local list = FindAllOf(name) or {}
+        parts[#parts + 1] = string.format("%s=%d", name, #list)
+        if name == N.HealthbarClass.name then
+            local active = 0
+            for _, w in ipairs(list) do
+                if w:IsValid() and try(function() return KSL:K2_IsTimerActive(w, fn) end) then active = active + 1 end
+            end
+            parts[#parts + 1] = string.format("healthTimerActive=%d", active)
+        end
+    end
+    local t = try(function()
+        local m = FindFirstOf(N.TimeManager.name)
+        return m and m[Config.ProbeTimeProperty]
+    end)
+    parts[#parts + 1] = string.format("clock=%s", type(t) == "number" and string.format("%.2f", t) or "unknown")
+    log("growth: %s", table.concat(parts, " "))
+    -- SNMAS_Perf publishes its tracked count per class. Only the classes that changed are logged.
+    local changed, seen = {}, {}
+    for k, v in C.LoadShared("SNMAS.perf.classcounts"):gmatch("([^=;]+)=(%d+);") do
+        v = tonumber(v)
+        seen[k] = true
+        if probePrev[k] ~= nil and probePrev[k] ~= v then changed[#changed + 1] = string.format("%s %d->%d", k, probePrev[k], v) end
+        probePrev[k] = v
+    end
+    table.sort(changed)
+    if #changed > 0 then log("growth: tracked by SNMAS_Perf changed: %s", table.concat(changed, ", ")) end
+end
+if Config.GrowthProbe then LoopInGameThreadWithDelay(Config.GrowthProbeSeconds * 1000, GrowthProbe) end
+
 local hotkeys = { F3 = TimeSweep, F4 = ToggleGhostEffect, F5 = WeatherSweep, F6 = ABTest, F7 = Profile, F8 = Dump }
 local lastFired, wasDown = {}, {}
 local function Fire(name)
@@ -526,13 +564,21 @@ local function Fire(name)
     local ok, err = pcall(hotkeys[name])
     if not ok then log("error: %s", tostring(err)) end
 end
-for name in pairs(hotkeys) do
-    RegisterKeyBind(Key[name], C.OnGameThread(function() Fire(name) end))
+if Config.Hotkeys then
+    for name in pairs(hotkeys) do
+        RegisterKeyBind(Key[name], C.OnGameThread(function() Fire(name) end))
+    end
+end
+local function FakeKeyDown(name)
+    for k in C.LoadShared(C.Flags.TestKeys):gmatch("[^,]+") do
+        if k == name then return true end
+    end
+    return false
 end
 LoopInGameThreadWithDelay(100, function()
     local pc = UEHelpers.GetPlayerController()
     for name in pairs(hotkeys) do
-        local down = C.KeyDown(pc, name)
+        local down = Config.Hotkeys and C.KeyDown(pc, name) or FakeKeyDown(name)
         if down and not wasDown[name] then Fire(name) end
         wasDown[name] = down
     end

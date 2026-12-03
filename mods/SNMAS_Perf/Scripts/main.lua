@@ -6,7 +6,13 @@ local C = require("SNMASCommon")
 local ROOT, Config, N = C.Init("SNMAS_Perf")
 local UEHelpers, log, try = C.UEHelpers, C.log, C.try
 
+if Config.FarWidgetTick then
+    Config.ComponentRules[N.WidgetComponentClass.name] = Config.FarWidgetInterval
+    Config.LocalOnlyClasses[N.WidgetComponentClass.name] = true
+end
+
 local opt = {
+    playerAddrs = {}, netCur = {}, netObjByAddr = {},
     on = false, owners = {}, ownerByAddr = {}, seen = {}, count = 0, cursor = 1, pawn = nil,
     classes = {}, scanQueue = {}, pending = nil, restoreQueue = nil,
     hitches = 0, hitchesAfterScan = 0, scannedLastFrame = false,
@@ -35,6 +41,8 @@ end
 
 local ownIntervals = {}
 for _, b in ipairs(Config.DistanceBands) do ownIntervals[#ownIntervals + 1] = b[2] end
+if Config.NearTickRate then ownIntervals[#ownIntervals + 1] = 1 / Config.NearTickRate end
+if Config.CoopRemoteTickRate then ownIntervals[#ownIntervals + 1] = 1 / Config.CoopRemoteTickRate end
 for _, cap in pairs(Config.ComponentRules) do ownIntervals[#ownIntervals + 1] = cap end
 for _, cap in pairs(Config.ActorRules) do ownIntervals[#ownIntervals + 1] = cap end
 for _, r in pairs(Config.StopTickBeyond) do
@@ -63,16 +71,18 @@ local function Track(o, mc, pawn, pc)
     local owner = mc.kind == "actor" and o or try(function() return o:GetOwner() end)
     -- Component templates inside Blueprint classes have no owning actor.
     if not owner or not owner:IsValid() or C.OwnedByPlayer(owner, pawn, pc) then return end
+    -- Never touch anything a player is: pawns, ghosts, controllers, and any pawn the player list named.
     local oc = try(C.ShortClass, owner)
-    if oc == N.PlayerPawnClass.name or oc == C.GhostClass then return end
+    if oc == N.PlayerPawnClass.name or oc == C.GhostClass or (oc and oc:find("PlayerController", 1, true))
+        or opt.playerAddrs[owner:GetAddress()] then return end
     local orig = mc.kind == "actor" and try(function() return o:GetActorTickInterval() end)
                                      or try(function() return o:GetComponentTickInterval() end)
     local cur = orig or 0
     if SetByUs(cur) then orig = 0 end
-    local e = { obj = o, addr = addr, kind = mc.kind, cap = mc.cap, orig = orig or 0, cur = cur,
+    local e = { obj = o, addr = addr, name = mc.name, kind = mc.kind, cap = mc.cap, orig = orig or 0, cur = cur,
                 off = offSaved[addr] or false, offBeyond = Config.StopTickBeyond[mc.name],
                 localOnly = Config.LocalOnlyClasses[mc.name] }
-    if Config.SkeletalMeshURO and mc.name == N.SkeletalMeshClass.name then
+    if Config.SkeletalMeshURO and not opt.coop and mc.name == N.SkeletalMeshClass.name then
         local uro, vis
         if uroSaved[addr] then
             uro, vis = uroSaved[addr][1], uroSaved[addr][2]
@@ -121,8 +131,25 @@ local function SetOff(e, off)
     end
 end
 
+local function RearmHealthTimer(w, rate)
+    local KSL = UEHelpers.GetKismetSystemLibrary()
+    local fn = N.HealthTimerFunction.name
+    if not try(function() return KSL:K2_IsTimerActive(w, fn) end) then return end
+    -- K2_SetTimer on the same object and function replaces the running timer. It makes a new handle, so the
+    -- widget's own handle variable is updated, or its later ClearTimer would miss the new one.
+    local ok, h = pcall(function() return KSL:K2_SetTimer(w, fn, rate, true, 0, 0) end)
+    if ok and h then pcall(function() w.HealthChangeTimer = h end) end
+end
+
+local function SetHealthTimer(e, rate)
+    local w = try(function() return e.obj:GetUserWidgetObject() end)
+    if not (w and w:IsValid()) or try(C.ShortClass, w) ~= N.HealthbarClass.name then return end
+    RearmHealthTimer(w, rate)
+end
+
 local function Restore(e)
     if not e.obj:IsValid() then return end
+    if e.hbSlow then SetHealthTimer(e, Config.HealthBarGameInterval) e.hbSlow = false end
     if e.off then SetOff(e, false) end
     if e.cur ~= e.orig then SetInterval(e, e.orig) end
     if e.uro ~= nil then
@@ -208,16 +235,54 @@ local function OtherPlayerLocations(pawn)
     local now = os.clock()
     if now - (opt.playerScan or -1e9) >= Config.PlayerScanSeconds then
         opt.playerScan = now
+        local f0 = os.clock()
         opt.others = {}
         local gs = try(function() return UEHelpers.GetGameStateBase() end)
-        local n = gs and try(function() return #gs.PlayerArray end)
-        if n == nil or n > 1 then
-            for _, o in ipairs(FindAllOf(N.PlayerPawnClass.name) or {}) do
-                if o:IsValid() and o:GetAddress() ~= pawn:GetAddress() and not tostring(try(function() return o:GetFName():ToString() end)):find("Default__", 1, true) then
-                    opt.others[#opt.others + 1] = o
+        local arr = gs and try(function() return gs.PlayerArray end)
+        local n = arr and try(function() return #arr end)
+        local mine = pawn:GetAddress()
+        local function add(o)
+            if o and o:IsValid() and o:GetAddress() ~= mine then opt.others[#opt.others + 1] = o end
+        end
+        if n ~= nil and n > 0 then
+            -- Each player state knows its pawn, so no search through every object is needed.
+            for k = 1, n do
+                local ps = try(function() return arr[k] end)
+                if ps and ps:IsValid() then
+                    -- The server also knows each player's controller, which knows the pawn.
+                    local p = try(function() return ps:GetPawn() end)
+                        or try(function() return ps.PawnPrivate end)
+                        or try(function() return ps:GetOwner():K2_GetPawn() end)
+                    add(p)
                 end
             end
+            -- The list has more players than pawns found: search for them, but only every ScanFallbackSeconds.
+            if #opt.others + 1 < n and now - (opt.lastFallback or -1e9) >= Config.ScanFallbackSeconds then
+                opt.lastFallback = now
+                for _, o in ipairs(FindAllOf(N.PlayerPawnClass.name) or {}) do
+                    local seen = false
+                    for _, e in ipairs(opt.others) do if e:GetAddress() == o:GetAddress() then seen = true end end
+                    if not seen and not tostring(try(function() return o:GetFName():ToString() end)):find("Default__", 1, true) then add(o) end
+                end
+                opt.viaSearch = true
+            end
+        elseif n == nil then
+            -- The player list cannot be read, so search for the pawns the slow way. Rare, because it costs a few ms.
+            for _, o in ipairs(FindAllOf(N.PlayerPawnClass.name) or {}) do
+                if o:IsValid() and not tostring(try(function() return o:GetFName():ToString() end)):find("Default__", 1, true) then add(o) end
+            end
         end
+        local known = { [mine] = true }
+        local _, localPc = C.PlayerObjects()
+        if localPc then known[localPc:GetAddress()] = true end
+        for _, o in ipairs(opt.others) do
+            known[o:GetAddress()] = true
+            local c = try(function() return o:GetController() end)
+            if c and c:IsValid() then known[c:GetAddress()] = true end
+        end
+        opt.playerAddrs = known
+        opt.players = (n or 0)
+        opt.scanMs = math.max(opt.scanMs or 0, (os.clock() - f0) * 1000)
     end
     local locs = {}
     for _, o in ipairs(opt.others or {}) do
@@ -226,11 +291,153 @@ local function OtherPlayerLocations(pawn)
             if ok and l then locs[#locs + 1] = { l.X, l.Y, l.Z } end
         end
     end
+    opt.otherLocs = locs
     return locs
+end
+
+-- Solo, co-op host, or client. Changing mode moves the settings that only suit one player, and turns off the
+-- skeletal mesh animation changes on a host with company, whose guest sees those meshes through the network.
+local BuildClasses
+local function RevertURO()
+    for _, rec in ipairs(opt.owners) do
+        for _, e in ipairs(rec.items) do
+            if e.uro ~= nil and e.obj:IsValid() then
+                pcall(function()
+                    e.obj.bEnableUpdateRateOptimizations = e.uro
+                    e.obj.VisibilityBasedAnimTickOption = e.vis
+                end)
+                uroSaved[e.addr] = nil
+                e.uro = nil
+                uroDirty = true
+            end
+        end
+    end
+end
+
+local function UpdateMode(others)
+    local mode = opt.client and "client" or ((others > 0 or (opt.players or 0) > 1) and "coop" or "solo")
+    if mode == opt.mode then return end
+    opt.mode = mode
+    opt.coop = mode == "coop"
+    log("mode is now %s", mode)
+    C.SetCVars(Config.SoloOnlyCVars, mode == "solo", "SNMAS.solo")
+    if opt.coop then RevertURO() end
+    -- Which classes are tracked depends on the mode, so rebuild the list and search again.
+    BuildClasses()
+    if opt.coop and not Config.CoopThrottleReplicated then
+        -- Put everything that is not cosmetic back the way the game had it, and stop tracking it.
+        for _, rec in ipairs(opt.owners) do
+            for _, e in ipairs(rec.items) do
+                if not e.localOnly then Restore(e) e.dead = true end
+            end
+        end
+        Compact()
+    end
+    opt.pending = nil
+    opt.scanQueue = {}
+    for i, mc in ipairs(opt.classes) do opt.scanQueue[i] = mc end
+end
+
+-- Co-op host only, and off unless Config.NetUpdateByDistance is true. NPCs far from every player send fewer network
+-- updates. The game's own values are kept in a shared variable too, so a reload cannot lose them.
+local netSaved = {}
+for k, f, m in C.LoadShared("PerfProbe.netfreq"):gmatch("(%d+)=([%d%.]+),([%d%.]+);") do netSaved[tonumber(k)] = { tonumber(f), tonumber(m) } end
+local netDirty, netSavedAt = false, 0
+local function PersistNet()
+    local parts = {}
+    for k, t in pairs(netSaved) do parts[#parts + 1] = string.format("%d=%g,%g;", k, t[1], t[2]) end
+    C.SaveShared("PerfProbe.netfreq", table.concat(parts))
+    netDirty = false
+end
+
+local function RestoreNetActor(addr, t, o)
+    if o and o:IsValid() then
+        pcall(function()
+            o.NetUpdateFrequency = t[1]
+            o.MinNetUpdateFrequency = t[2]
+        end)
+    end
+    opt.netCur[addr] = nil
+    opt.netObjByAddr[addr] = nil
+    netSaved[addr] = nil
+    netDirty = true
+end
+
+local function RestoreNet()
+    for addr, o in pairs(opt.netObjByAddr) do
+        if netSaved[addr] then RestoreNetActor(addr, netSaved[addr], o) end
+    end
+    if netDirty then PersistNet() end
+end
+
+local function NetUpdatePass(px, py, pz, locs)
+    local want = Config.NetUpdateByDistance and opt.mode == "coop"
+    if not want and next(netSaved) == nil then return end
+    local now = os.clock()
+    if not opt.netObjs or now - (opt.netScanAt or -1e9) >= Config.NetScanSeconds then
+        opt.netScanAt = now
+        opt.netObjs, opt.netCursor = {}, 1
+        for name in pairs(Config.NetUpdateClasses) do
+            for _, o in ipairs(FindAllOf(name) or {}) do opt.netObjs[#opt.netObjs + 1] = o end
+        end
+    end
+    local list = opt.netObjs
+    for _ = 1, math.min(#list, Config.NetActorsPerFrame) do
+        if opt.netCursor > #list then opt.netCursor = 1 end
+        local o = list[opt.netCursor]
+        opt.netCursor = opt.netCursor + 1
+        if o:IsValid() then
+            local addr = o:GetAddress()
+            local oc = try(C.ShortClass, o)
+            if not opt.playerAddrs[addr] and oc ~= N.PlayerPawnClass.name and oc ~= C.GhostClass then
+                if not want then
+                    if netSaved[addr] then RestoreNetActor(addr, netSaved[addr], o) end
+                else
+                    local orig = netSaved[addr]
+                    if not orig then
+                        local f, m = try(function() return o.NetUpdateFrequency end), try(function() return o.MinNetUpdateFrequency end)
+                        if f and m then orig = { f, m } netSaved[addr] = orig netDirty = true end
+                    end
+                    local ok, l = pcall(o.K2_GetActorLocation, o)
+                    if orig and ok and l then
+                        local d = math.sqrt((l.X - px) ^ 2 + (l.Y - py) ^ 2 + (l.Z - pz) ^ 2)
+                        for _, pl in ipairs(locs) do
+                            d = math.min(d, math.sqrt((l.X - pl[1]) ^ 2 + (l.Y - pl[2]) ^ 2 + (l.Z - pl[3]) ^ 2))
+                        end
+                        local rate = Config.NetUpdateBands[1][2]
+                        for _, b in ipairs(Config.NetUpdateBands) do if d >= b[1] then rate = b[2] end end
+                        -- Never above what the game gave the actor.
+                        rate = math.min(rate, orig[1])
+                        if opt.netCur[addr] ~= rate then
+                            pcall(function()
+                                o.NetUpdateFrequency = rate
+                                o.MinNetUpdateFrequency = math.min(orig[2], rate)
+                            end)
+                            opt.netCur[addr] = rate
+                            opt.netObjByAddr[addr] = o
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if netDirty and now - netSavedAt > 5 then netSavedAt = now PersistNet() end
 end
 
 local function Step()
     local t0 = os.clock()
+    opt.cost = opt.cost or { frames = 0 }
+    opt.cost.frames = opt.cost.frames + 1
+    -- os.clock ticks in whole milliseconds under Wine, so one lap is 0 or 1 ms. Summed over many frames the
+    -- average is still right, because the tick lands at a random point of the frame.
+    local mark = t0
+    local function Lap(name)
+        local n = os.clock()
+        local d, c = (n - mark) * 1000, opt.cost
+        mark = n
+        c[name] = (c[name] or 0) + d
+        if d > (c["w_" .. name] or 0) then c["w_" .. name] = d end
+    end
 
     local q = opt.restoreQueue
     if q then
@@ -244,17 +451,26 @@ local function Step()
         PersistURO()
     end
 
-    -- SNMAS_Diagnostics pauses this loop to measure what it costs.
-    opt.paused = C.GetFlag(C.Flags.PerfPaused)
+    -- The flag and the frame time are read every HousekeepingFrames frames, because each read is an engine call.
+    -- Counts of slow frames are then scaled up to the whole window.
+    opt.hk = (opt.hk or 0) + 1
+    local sample = opt.hk >= Config.HousekeepingFrames
+    if sample then
+        opt.hk = 0
+        -- SNMAS_Diagnostics pauses this loop to measure what it costs.
+        opt.paused = C.GetFlag(C.Flags.PerfPaused)
+    end
     if not opt.on or opt.paused then return end
 
     CheckMenu()
 
-    -- The world delta of this frame is the length of the previous one, so a scan shows up one frame late.
-    local okd, dt = pcall(function() return UEHelpers.GetGameplayStatics():GetWorldDeltaSeconds(UEHelpers.GetWorld()) end)
-    if okd and dt and dt * 1000 > Config.HitchMs then
-        opt.hitches = opt.hitches + 1
-        if opt.scannedLastFrame then opt.hitchesAfterScan = opt.hitchesAfterScan + 1 end
+    if sample then
+        -- The world delta of this frame is the length of the previous one, so a scan shows up one frame late.
+        local okd, dt = pcall(function() return UEHelpers.GetGameplayStatics():GetWorldDeltaSeconds(UEHelpers.GetWorld()) end)
+        if okd and dt and dt * 1000 > Config.HitchMs then
+            opt.hitches = opt.hitches + Config.HousekeepingFrames
+            if opt.scannedLastFrame then opt.hitchesAfterScan = opt.hitchesAfterScan + Config.HousekeepingFrames end
+        end
     end
     opt.scannedLastFrame = false
 
@@ -273,6 +489,7 @@ local function Step()
         if not pawn then return end
     end
 
+    Lap("pawn")
     -- Scanning a class is spread over frames too: FindAllOf once, then a fixed number of objects per frame.
     if not opt.pending and #opt.scanQueue > 0 then
         local mc = table.remove(opt.scanQueue, 1)
@@ -281,10 +498,12 @@ local function Step()
         opt.scannedLastFrame = true
         opt.findMs = math.max(opt.findMs, (os.clock() - f0) * 1000)
     end
+    Lap("scan")
     local p = opt.pending
     if p then
         local _, pc = C.PlayerObjects()
-        local stop = math.min(#p.objs, p.i + Config.MaxRescanPerFrame - 1)
+        local perFrame = opt.coop and Config.CoopMaxRescanPerFrame or Config.MaxRescanPerFrame
+        local stop = math.min(#p.objs, p.i + perFrame - 1)
         for i = p.i, stop do
             local o = p.objs[i]
             if o:IsValid() then Track(o, p.mc, pawn, pc) end
@@ -296,10 +515,14 @@ local function Step()
         end
     end
 
+    Lap("rescan")
     local okp, ploc = pcall(pawn.K2_GetActorLocation, pawn)
     if not okp or not ploc then return end
     local px, py, pz = ploc.X, ploc.Y, ploc.Z
     local locs = OtherPlayerLocations(pawn)
+    UpdateMode(#locs)
+    NetUpdatePass(px, py, pz, locs)
+    Lap("players")
 
     -- os.clock under Wine ticks in whole milliseconds, so the count limit is what actually bounds a step.
     local owners = opt.owners
@@ -339,13 +562,16 @@ local function Step()
         end
         if ok and d then
             -- Nearest of all players, for what the server or a guest might be standing next to.
-            local dn = d
+            local dn, dr = d, math.huge
             for _, l in ipairs(locs) do
                 local ex, ey, ez = rec.loc[1] - l[1], rec.loc[2] - l[2], rec.loc[3] - l[3]
-                dn = math.min(dn, math.sqrt(ex * ex + ey * ey + ez * ez))
+                local dl = math.sqrt(ex * ex + ey * ey + ez * ez)
+                dn = math.min(dn, dl)
+                dr = math.min(dr, dl)
             end
+            local dh = d
             for _, e in ipairs(rec.items) do
-                local d = e.localOnly and d or dn
+                local d = e.localOnly and dh or dn
                 if not e.obj:IsValid() then
                     e.dead = true
                 elseif e.offBeyond and d >= e.offBeyond.distance then
@@ -365,8 +591,45 @@ local function Step()
                     end
                 else
                     if e.off then SetOff(e, false) end
-                    local want = d < Config.NearDistance and e.orig or math.max(e.orig, IntervalFor(d, e.cap))
+                    -- With company on the host, replicated classes tick fully near any player. Near stays near until
+                    -- CoopHysteresis farther away.
+                    local near, cap, isNear, inRemote = Config.NearDistance, e.cap, false, false
+                    local zone = opt.coop and not e.localOnly and Config.CoopRemoteTickRate and not Config.CoopRemoteExempt[e.name]
+                    if opt.coop and not e.localOnly then
+                        near = Config.CoopNearDistance
+                        if Config.CoopMaxInterval then cap = math.min(cap or Config.CoopMaxInterval, Config.CoopMaxInterval) end
+                        -- With a remote zone, only the host's own radius counts as near. The guest's surroundings get the zone rate.
+                        local dd = zone and dh or d
+                        isNear = dd < near or (e.nearCoop == true and dd < near + Config.CoopHysteresis)
+                        e.nearCoop = isNear
+                        if zone and not isNear then
+                            local rn = Config.CoopRemoteDistance or Config.CoopNearDistance
+                            inRemote = dr < rn or (e.nearRemote == true and dr < rn + Config.CoopHysteresis)
+                            e.nearRemote = inRemote
+                        end
+                    else
+                        isNear = d < near
+                    end
+                    local floor = Config.NearTickRate and 1 / Config.NearTickRate or 0
+                    local want
+                    if isNear then
+                        want = math.max(e.orig, floor)
+                    elseif inRemote then
+                        want = math.max(e.orig, floor, 1 / Config.CoopRemoteTickRate)
+                    else
+                        want = math.max(e.orig, floor, IntervalFor(d, cap))
+                    end
                     if want ~= e.cur then SetInterval(e, want) end
+                    if Config.HealthBarTimer and e.name == N.WidgetComponentClass.name then
+                        local far = d >= Config.HealthBarFarDistance
+                            or (e.hbSlow == true and d >= Config.HealthBarFarDistance - Config.HealthBarHysteresis)
+                        -- Far ones are checked again every few passes, because the game re-arms the timer at its own rate on damage.
+                        if far ~= (e.hbSlow == true) or (far and opt.passes - (e.hbPass or 0) >= Config.ReassertOffPasses) then
+                            e.hbPass = opt.passes
+                            SetHealthTimer(e, far and Config.HealthBarTimerInterval or Config.HealthBarGameInterval)
+                            e.hbSlow = far
+                        end
+                    end
                 end
             end
         else
@@ -375,6 +638,7 @@ local function Step()
         end
     end
 
+    Lap("pass")
     -- Streaming loads new objects, so queue one managed class for a rescan every few seconds.
     local now = os.clock()
     if #opt.scanQueue == 0 and not opt.pending and #opt.classes > 0
@@ -398,9 +662,34 @@ local function Step()
         local parts = {}
         for k, v in pairs(hist) do parts[#parts + 1] = k .. "=" .. v end
         table.sort(parts)
+        -- SNMAS_Diagnostics reads this to log which classes grow.
+        do
+            local byClass, out = {}, {}
+            for _, rec in ipairs(opt.owners) do
+                for _, e in ipairs(rec.items) do byClass[e.name] = (byClass[e.name] or 0) + 1 end
+            end
+            for k, v in pairs(byClass) do out[#out + 1] = k .. "=" .. v .. ";" end
+            C.SaveShared("SNMAS.perf.classcounts", table.concat(out))
+        end
         log("throttle: %d objects on %d actors, %d passes, worst step %.2f ms, worst FindAllOf %.1f ms, frames over %d ms: %d (%d right after a scan), intervals %s",
             opt.count, #opt.owners, opt.passes, opt.maxStepMs, opt.findMs, Config.HitchMs, opt.hitches, opt.hitchesAfterScan, table.concat(parts, " "))
         opt.maxStepMs, opt.findMs, opt.hitches, opt.hitchesAfterScan = 0, 0, 0, 0
+        local c, n = opt.cost, math.max(opt.cost.frames, 1)
+        local parts2 = {}
+        for _, k in ipairs({ "pass", "rescan", "scan", "players", "pawn" }) do
+            parts2[#parts2 + 1] = string.format("%s %.3f (%.0f)", k, (c[k] or 0) / n, c["w_" .. k] or 0)
+        end
+        log("cost per frame, average ms (worst ms) over %d frames: %s", n, table.concat(parts2, ", "))
+        opt.cost = { frames = 0 }
+        if (opt.players or 0) > 1 or #(opt.otherLocs or {}) > 0 then
+            local near = math.huge
+            for _, l in ipairs(opt.otherLocs or {}) do
+                near = math.min(near, math.sqrt((l[1] - px) ^ 2 + (l[2] - py) ^ 2 + (l[3] - pz) ^ 2))
+            end
+            log("co-op: %d players in the game state, %d other pawns found%s, nearest %.0f m, player lookup worst %.1f ms",
+                opt.players or 0, #(opt.otherLocs or {}), opt.viaSearch and " (needed a search)" or "", near / 100, opt.scanMs or 0)
+            opt.scanMs = 0
+        end
     end
 end
 
@@ -468,7 +757,7 @@ local function RaisedOnly(list)
 end
 
 -- A client only throttles what changes its own picture. The host and a solo player throttle everything.
-local function BuildClasses()
+BuildClasses = function()
     local KSL = UEHelpers.GetKismetSystemLibrary()
     local server = try(function() return KSL:IsServer(UEHelpers.GetWorld()) end)
     local client = server == false
@@ -477,7 +766,7 @@ local function BuildClasses()
     opt.classes = {}
     local function add(kind, rules)
         for k, cap in pairs(rules) do
-            if not client or Config.LocalOnlyClasses[k] then
+            if not (client or (opt.coop and not Config.CoopThrottleReplicated)) or Config.LocalOnlyClasses[k] then
                 opt.classes[#opt.classes + 1] = { kind = kind, name = k, cap = cap }
             end
         end
@@ -500,6 +789,7 @@ local function SetAll(on)
         ResetTracking()
         opt.passes, opt.lastRescan, opt.lastReport = 0, os.clock(), 0
         C.SetCVars(Config.ThreadingCVars, true, "PerfProbe.cvars")
+        opt.mode = nil
         C.SetCVars(RaisedOnly(Config.StreamingCVars), true, "PerfProbe.floats")
         if Config.FrameCap and Config.FrameCap > 0 then
             C.SetCVars({ { N.FrameCapCVar.name, Config.FrameCap } }, true, "PerfProbe.floats")
@@ -518,6 +808,9 @@ local function SetAll(on)
         opt.restoreQueue = q
         ResetTracking()
         C.SetCVars(Config.ThreadingCVars, false, "PerfProbe.cvars")
+        RestoreNet()
+        C.SetCVars(Config.SoloOnlyCVars, false, "SNMAS.solo")
+        opt.mode, opt.coop = nil, false
         C.SetCVars(Config.StreamingCVars, false, "PerfProbe.floats")
         -- Restores a cap set earlier even if FrameCap was turned off since. Without a saved value it does nothing.
         C.SetCVars({ { N.FrameCapCVar.name, 0 } }, false, "PerfProbe.floats")
@@ -528,9 +821,85 @@ local function SetAll(on)
     end
 end
 
+-- Health bar timer. UE4SS v4.0.0 never runs the post callback of a script hook on this Blueprint event, but the
+-- pre callback runs. So the hook only records the widget. The one second loop re-arms the timer after the event has
+-- finished, and clears it HealthBarIdleSeconds after the last change. Turning F9 off restores nothing: the next
+-- health change re-arms the timer at the game's rate, and the hook does nothing while off.
+local hb = { pending = {}, hooked = false, rearmed = 0, cleared = 0, lastLog = os.clock() }
+
+local function HealthbarDistance(w)
+    local t = try(function() return w.TargetActor end)
+    if not (t and t:IsValid()) then return nil end
+    local l = try(function() return t:K2_GetActorLocation() end)
+    if not l then return nil end
+    local best = math.huge
+    local function consider(x, y, z)
+        best = math.min(best, math.sqrt((l.X - x) ^ 2 + (l.Y - y) ^ 2 + (l.Z - z) ^ 2))
+    end
+    local pawn = opt.pawn
+    if pawn and pawn:IsValid() then
+        local p = try(function() return pawn:K2_GetActorLocation() end)
+        if p then consider(p.X, p.Y, p.Z) end
+    end
+    for _, o in ipairs(opt.otherLocs or {}) do consider(o[1], o[2], o[3]) end
+    return best < math.huge and best or nil
+end
+
+local function OnHealthChange(ctx)
+    if not (opt.on and Config.HealthBarIdleClear) then return end
+    local w = try(function() return ctx:get() end)
+    if not (w and w:IsValid()) then return end
+    hb.pending[w:GetAddress()] = { w = w, t = os.clock(), armed = false }
+end
+
+local function HookHealthbar()
+    if hb.hooked or not Config.HealthBarIdleClear then return end
+    if not FindFirstOf(N.HealthbarClass.name) then return end
+    local ok, err = pcall(function() RegisterHook(N.HealthbarClassPath.name .. ":" .. N.HealthEventFunction.name, OnHealthChange) end)
+    hb.hooked = ok
+    log("health bar hook %s", ok and "registered" or ("failed: " .. tostring(err)))
+end
+
+local function ArmHealthTimer(w)
+    local rate = Config.HealthBarRate
+    local d = HealthbarDistance(w)
+    if d and d >= Config.CoopNearDistance then rate = Config.HealthBarFarRate end
+    if rate and rate > 0 then
+        RearmHealthTimer(w, rate)
+    else
+        pcall(function() UEHelpers.GetKismetSystemLibrary():K2_ClearTimer(w, N.HealthTimerFunction.name) end)
+    end
+    hb.rearmed = hb.rearmed + 1
+end
+
+LoopInGameThreadWithDelay(1000, function()
+    HookHealthbar()
+    local now = os.clock()
+    if not opt.on then hb.pending = {} end
+    for addr, p in pairs(hb.pending) do
+        if not p.w:IsValid() then
+            hb.pending[addr] = nil
+        elseif not p.armed then
+            p.armed = true
+            ArmHealthTimer(p.w)
+        elseif now - p.t >= Config.HealthBarIdleSeconds then
+            hb.pending[addr] = nil
+            pcall(function() UEHelpers.GetKismetSystemLibrary():K2_ClearTimer(p.w, N.HealthTimerFunction.name) end)
+            hb.cleared = hb.cleared + 1
+        end
+    end
+    if now - hb.lastLog >= 60 then
+        hb.lastLog = now
+        local n = 0
+        for _ in pairs(hb.pending) do n = n + 1 end
+        log("health bar timers: rearmed=%d cleared=%d waiting=%d", hb.rearmed, hb.cleared, n)
+    end
+end)
+
 -- A new map destroys the tracked objects, so start tracking from scratch.
 pcall(function()
     RegisterLoadMapPostHook(function()
+        hb.pending = {}
         if opt.on then BuildClasses() ResetTracking() end
     end)
 end)

@@ -3,8 +3,25 @@ return {
     ShowMessages = true,
     MessageSeconds = 3,
 
+    -- Set true to bind F3 to F8. Off by default because the game uses function keys. The TestDriver's fake keys
+    -- work either way, and a real key is ignored while this is off.
+    Hotkeys = false,
+
     -- A key press is acted on once within this many seconds, so the real key and the polled one do not both fire.
     HotkeyDedupeSeconds = 0.5,
+
+    -- Growth probe. Every GrowthProbeSeconds it logs how many objects of these classes exist, how many NPC health
+    -- bars have their looping timer running, the number of tracked objects per SNMAS_Perf class that changed, and the
+    -- game clock. It finds what grows while FPS drifts. A dev tool: on here and in no other mod.
+    GrowthProbe = true,
+    GrowthProbeSeconds = 60,
+    GrowthProbeClasses = {
+        ["Widget_AI_Healthbar_C"] = true, ["WidgetComponent"] = true, ["TimelineComponent"] = true,
+        ["MaterialInstanceDynamic"] = true, ["BP_PlayerController_C"] = true, ["BP_PlayerCharacter_C"] = true,
+        ["BP_AI_NPC_C"] = true,
+    },
+    -- The NewTimeManager_C variable read for the clock in the probe line.
+    ProbeTimeProperty = "Time",
 
     -- F8 dump counts actors closer than this (Unreal units, 100 per meter) as near the player.
     NearDistance = 3000,

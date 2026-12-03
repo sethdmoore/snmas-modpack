@@ -22,13 +22,39 @@ return {
         kind = "engine", name = "IsServer",
         how = "KismetSystemLibrary function, false on a client, which then throttles only local-only classes",
     },
+    WidgetComponentClass = {
+        kind = "engine", name = "WidgetComponent",
+        how = "class name of the NPC health bar components, throttled by FarWidgetTick",
+    },
+    HealthbarClass = {
+        kind = "class", name = "Widget_AI_Healthbar_C", asset = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar",
+        how = "class of the widget inside an NPC's WidgetComponent, whose timer HealthBarTimer re-arms",
+    },
+    HealthTimerFunction = {
+        kind = "function", name = "HealthChange", asset = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar",
+        how = "the function its looping 0.0166 s timer calls, found in the bytecode of the widget's event graph",
+    },
+    HealthbarClassPath = {
+        kind = "class", name = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar.Widget_AI_Healthbar_C",
+        asset = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar", how = "RegisterHook prefix for OnHealthChange",
+    },
+    HealthEventFunction = {
+        kind = "function", name = "OnHealthChange", asset = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar",
+        how = "custom event with Health and MaxHealth that arms the looping HealthChange timer, hooked after it runs",
+    },
+    HealthbarTargetProperty = {
+        kind = "property", name = "TargetActor", asset = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar",
+        how = "the NPC the widget shows, read to find the distance to the nearest player",
+    },
     FrameCapCVar = { kind = "cvar", name = "t.MaxFPS", how = "console command, set from FrameCap in config.lua" },
     _config = {
         ActorRules = "classkeys",
         ComponentRules = "classkeys",
         StopTickBeyond = "classkeys",
         LocalOnlyClasses = "classkeys",
+        NetUpdateClasses = "classkeys",
         ThreadingCVars = "cvars",
+        SoloOnlyCVars = "cvars",
         StreamingCVars = "cvars",
         RiskyCVars = "cvars",
         GpuPresets = "cvarpresets",

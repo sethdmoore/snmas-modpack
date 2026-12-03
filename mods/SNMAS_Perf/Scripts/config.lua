@@ -25,7 +25,34 @@ return {
 
     -- Classes F9 manages, mapped to the longest interval they may get.
     -- From the F7 profile on 2026-12-01: ms saved per frame with ticking off, at a 15 ms baseline.
+    -- Actors tick the whole actor, so one rule covers all of its Blueprint Tick work. Names are the leaf classes,
+    -- because FindAllOf may not return subclasses. AI controllers are left out: their location may not follow the pawn.
+    -- Counts are tick-enabled instances in a full-world dump of 2026-12-02. Ticking profile costs are noisy at 0.3 ms.
     ActorRules = {
+        ["BP_Plant_C"] = 0.25,                         -- 149 ticking, 0.6 to 36 ms in the F7 profiles
+        ["BP_AI_NPC_C"] = 0.15,                        -- 57 of 304, BP_AI_Character Blueprint tick, 0.2 to 0.8 ms
+        ["BP_AI_Boar_Elite_C"] = 0.15,
+        ["BP_AI_Boar_King_C"] = 0.15,
+        ["BP_AI_Crab_C"] = 0.15,
+        ["BP_AI_Crab_Small_C"] = 0.15,
+        ["BP_AI_Crab_Big_C"] = 0.15,
+        ["BP_Goblin_C"] = 0.15,
+        ["BP_Slime__C"] = 0.15,
+        -- Interactable props that tick with no Blueprint tick event of their own.
+        ["BP_StyleShop_Mirror_Wardrobe_C"] = 0.15,     -- 15, up to 1.4 ms
+        ["BP_StyleShop_Barber_C"] = 0.15,
+        ["BP_HitSwitch_C"] = 0.15,
+        ["BP_HitSwitch_Crystal_C"] = 0.15,
+        ["BP_Valve_Switch_C"] = 0.15,
+        ["BP_FishingLeaderboard_C"] = 0.15,
+        ["INT_Smelter_Bellows_C"] = 0.15,
+        ["INT_SawmillBellows_C"] = 0.15,
+        ["INT_CauldronBellows_C"] = 0.15,
+        ["INT_SeedMaker_Crank_C"] = 0.15,
+        ["INT_SawmillOut_C"] = 0.15,
+        ["INT_CauldronOut_C"] = 0.15,
+        ["INT_DefisheratorOut_C"] = 0.15,
+        ["INT_SeedMakerOut_C"] = 0.15,
     },
     ComponentRules = {
         ["ParticleSystemComponent"] = 0.5,        -- 5.3 ms, mostly ore node sparkles
@@ -37,6 +64,8 @@ return {
         ["BehaviorTreeComponent"] = 0.15,         -- 0.8 ms, AI decisions. Distant NPCs react a little later.
         ["TimelineComponent"] = 0.066,            -- 0.55 ms
         ["RotatingMovementComponent"] = 0.066,    -- 0.27 ms
+        ["CineCameraComponent"] = 0.15,           -- 88 on merchants, 0.6 to 0.9 ms. Only matters while one is the view target.
+        ["C_Factions_OLD_C"] = 0.066,             -- 72 ticking Blueprint components, 0.4 to 1.0 ms
     },
 
     -- Beyond distance (Unreal units), objects drawn within the last renderedWithin seconds tick every
@@ -47,6 +76,30 @@ return {
         ["ParticleSystemComponent"] = { distance = 6000, visibleInterval = 0.1, renderedWithin = 0.5, maxVisibleDistance = 20000 },
     },
 
+    -- NPC health bars. Each NPC has a WidgetComponent with a Widget_AI_Healthbar. FarWidgetTick slows the components like
+    -- the other local-only classes. The profiles saved little from them, because UE only draws a widget that was seen
+    -- in the last 0.5 s.
+    FarWidgetTick = true,
+    FarWidgetInterval = 0.5,
+    -- The health bar widget runs a looping timer every 0.0166 s while its damage trail moves, whether it is drawn or not.
+    -- Beyond HealthBarFarDistance the mod re-arms that timer at HealthBarTimerInterval and puts it back inside. The
+    -- trail then moves more slowly on far NPCs only. Off by default until the live test shows the timer is safe to slow.
+    HealthBarTimer = false,
+    HealthBarFarDistance = 4000,
+    HealthBarHysteresis = 500,
+    HealthBarTimerInterval = 0.1,
+    HealthBarGameInterval = 0.0166,
+
+    -- The widget re-arms its 0.0166 s timer on every health change, and its own 3 s clear never fires, so the timer
+    -- runs until the widget is destroyed. With this on, each health change re-sets the timer at HealthBarRate, and
+    -- HealthBarIdleSeconds after the last change the timer is cleared. The damage trail eases about 3x slower at 0.05 s.
+    -- A widget on an NPC farther than CoopNearDistance from every player gets HealthBarFarRate instead, and 0 means no
+    -- timer, which leaves that bar showing its last value until the NPC's health changes again.
+    HealthBarIdleClear = true,
+    HealthBarRate = 0.05,
+    HealthBarIdleSeconds = 3,
+    HealthBarFarRate = 0.2,
+
     -- Co-op. Distance is measured to the nearest player, so a host does not slow down what a guest is next to.
     -- On a client (not the host), only these classes are throttled, because they change what this machine
     -- draws. Movement, behavior trees, timelines and skeletal meshes (animation notifies can hit) stay untouched there.
@@ -55,8 +108,44 @@ return {
         ["ParticleSystemComponent"] = true,
         ["WA_LootActorWidget_C"] = true,
     },
-    -- With more than one player, the other players' pawns are searched for again every this many seconds.
-    PlayerScanSeconds = 5,
+    -- Co-op host, once another player is in the game. Everything within CoopNearDistance of ANY player ticks at the
+    -- game's full rate, so replicated movement stays smooth for each player. Beyond that the usual distance bands
+    -- apply, measured to the nearest player. An object that is near stays near until it is CoopHysteresis farther,
+    -- so objects on the edge do not flip every pass. CoopMaxInterval, when set, also caps how long replicated
+    -- classes wait beyond that radius. Skeletal meshes keep the game's animation settings in co-op.
+    -- CoopThrottleReplicated = false throttles only LocalOnlyClasses (particles, loot widgets) and puts the rest back.
+    CoopThrottleReplicated = true,
+    CoopNearDistance = 10000,
+    CoopHysteresis = 1000,
+    CoopMaxInterval = nil,
+    -- Remote zone. Objects within CoopRemoteDistance of a remote player, and beyond the host's own CoopNearDistance,
+    -- tick at this many per second instead of the NearTickRate cap. The game's own dedicated server default is a
+    -- 30 Hz network tick, so guests already interpolate at that rate. nil turns the zone off, and then anything near
+    -- any player keeps NearTickRate. Objects near the host's camera always keep NearTickRate.
+    CoopRemoteTickRate = 30,
+    CoopRemoteDistance = nil, -- nil means CoopNearDistance
+    -- Classes that skip the zone and keep NearTickRate near a remote player.
+    CoopRemoteExempt = {},
+    -- Co-op host only, off by default. Lowers NetUpdateFrequency (network updates per second) of the NPC classes below by
+    -- distance to the nearest player: { from distance in Unreal units, updates per second }. Near keeps the game's value
+    -- if it is lower. Player pawns are never touched, and the game's values return when F9 turns off or co-op ends.
+    NetUpdateByDistance = false,
+    NetUpdateBands = { { 0, 53 }, { 10000, 10 }, { 25000, 2 } },
+    NetUpdateClasses = { ["BP_AI_Character_C"] = true },
+    NetScanSeconds = 30,
+    NetActorsPerFrame = 20,
+    -- The pause flag and the frame time are read every this many frames, since each read is an engine call.
+    HousekeepingFrames = 4,
+    -- Most ticks per second an object near a player may run, nil for no cap. UE4 ticks once per drawn frame, so this
+    -- is done with a tick interval (1 / rate), and drawing stays uncapped. Farther bands never run faster than
+    -- this. Applies in solo and co-op to the classes F9 manages. A player's own pawn, controller and parts are never touched.
+    NearTickRate = 53,
+    -- Objects looked at per frame while searching for new ones in co-op, so a search never costs a frame.
+    CoopMaxRescanPerFrame = 25,
+    -- The other players' pawns are looked up again every this many seconds, from the game's player list.
+    PlayerScanSeconds = 2,
+    -- If the player list has players whose pawn it cannot give, search all objects for them this often.
+    ScanFallbackSeconds = 15,
 
     -- Work F9 may do per frame. A full pass over all objects spans many frames.
     FrameBudgetMs = 0.5,
@@ -83,6 +172,10 @@ return {
         -- Slate.EnableGlobalInvalidation is left out. It saved 0.68 ms but froze widgets the mods add, so UI scale and the extra quest rows never redrew.
         "FX.BatchAsync",               -- batch particle worker tasks instead of one task each
         "FX.EarlyScheduleAsync",       -- start particle worker tasks earlier in the frame
+    },
+    -- Only while playing alone. It changes when ticks run, which co-op movement smoothing may not like, so it is
+    -- put back to the game's value once a second player joins, and for a client.
+    SoloOnlyCVars = {
         "tick.AllowAsyncTickDispatch", -- dispatch tick tasks from a worker thread
     },
     -- F9 also raises these streaming budgets, in ms per frame, to at least these values. A value already

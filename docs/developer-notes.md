@@ -195,6 +195,30 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
 - **Fix in the project:** a second `WBP_HotSlots`-style wheel fed from the loadout array, calling `ChangeLoadout`. `WBP_HotSlots` refills its slots from the item hotbar and centers the mouse itself, so it needs a loadout mode.
 - **UE5 note:** unchanged. Use Enhanced Input for the hold action.
 
+## 14. NPC health bar timers never stop
+
+- **Symptom:** frame rate drifts down over a play session, and the game thread carries work for health bars nobody sees.
+- **Cause:**
+  - `Widget_AI_Healthbar` has 588 instances on 304 NPCs. Its event `OnHealthChange(Health, MaxHealth)` calls `K2_SetTimerDelegate(HealthChange, 0.0166, looping)`.
+  - Each call of `HealthChange` reads the NPC's health through an interface, builds text, sets the text and two progress bars, eases the damage trail with `FInterpTo(..., 0.0166, 5)`, then calls `RetriggerableDelay(3.0)`.
+  - The only `K2_ClearAndInvalidateTimerHandle(HealthChangeTimer)` runs when that delay completes. The callback resets the delay on every call, so it never completes. Once a bar has seen one health change, its timer runs until the widget is destroyed.
+  - The timer manager runs a looping timer `floor((now - expire) / rate) + 1` times in one frame, so the cost per second is fixed at 60 calls whatever the frame rate. The timer does not care whether the widget is drawn. UE only draws a world widget that was seen in the last 0.5 s, but the Blueprint callback still runs.
+  - Source: `TimerManager.cpp` Tick, `UKismetSystemLibrary::RetriggerableDelay`. Found by reading the cooked bytecode, so confirm it in the Blueprint graph.
+- **Mod:** SNMAS_Perf, with F9 on, hooks `OnHealthChange` and re-sets the timer at 0.05 s (`HealthBarRate`), at 0.2 s on NPCs farther than `CoopNearDistance` from every player (`HealthBarFarRate`), and clears it 3 s after the last change (`HealthBarIdleSeconds`). The damage trail eases about 3x slower. SNMAS_Diagnostics logs `healthTimerActive` every 60 s.
+- **UE4SS v4.0.0 hook behavior (live test):**
+  - `RegisterHook` on `Widget_AI_Healthbar_C:OnHealthChange` registers and its pre callback runs, for both a driver call and real damage. The post callback never runs. The same holds for the timer function `HealthChange`: its pre callback ran about 30000 times in 5 minutes, its post callback never.
+  - So the mod hooks the pre callback only. It records the widget, and the one second loop re-sets the timer after the event has finished, then clears it after the idle time. The timer runs at the game's 0.0166 s for up to one second after a change.
+  - Do not put the re-arm in a post callback. It looks right in a mock and does nothing in the game.
+  - Live check: after `OnHealthChange` on 3 widgets, `rearmed=3 cleared=3 waiting=0`. After damage on 2 goblins, `rearmed=16 cleared=16 waiting=0` and `healthTimerActive` stayed at 6.
+- **Fix in the project:**
+  - Clear the timer when `abs(HealthBar_OverTime.Percent - HealthPercent)` is below 0.001, instead of through a delay the callback resets.
+  - Give the callback a `DeltaSeconds` and pass the real value to `FInterpTo`, so the easing looks the same at any timer rate.
+  - Call `SetText` only when the integer health changed.
+  - Or drop the timer: ease in a widget animation or a Tick that turns itself off once the bar has converged.
+- **UE5 note:**
+  - `SetTimer` has a max-once-per-frame option in later versions. (Suggestion, name and version not confirmed here.) Use it for any looping timer shorter than a frame.
+  - World-space widgets that are never drawn should not run timers at all. Start the timer when the widget becomes visible. (Suggestion.)
+
 ## Tools in the repository
 
 - `SNMAS_Diagnostics` (off by default) is the profiler that produced the costs above. F7 measures the top ticking classes, F6 A/B-tests console variables, F8 dumps tick state per class.
