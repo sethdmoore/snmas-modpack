@@ -19,14 +19,18 @@ param(
     # Steam's folder, used instead of the one in the Windows registry.
     [string]$SteamPath = "",
     # Skips the "press Enter to close" pause at the end.
-    [switch]$NoPause
+    [switch]$NoPause,
+    # Skips the "press Enter to uninstall" question at the start.
+    [switch]$Yes
 )
 
 # Stop at the first error instead of carrying on with a half-finished uninstall.
 $ErrorActionPreference = "Stop"
 
 # Prints a line on screen.
-function Say([string]$text) { Write-Host $text }
+function Say([string]$text, [string]$ForegroundColor = "") {
+    if ($ForegroundColor) { Write-Host $text -ForegroundColor $ForegroundColor } else { Write-Host $text }
+}
 
 # Waits for Enter before the window closes, so the messages stay readable.
 function Finish([int]$code) {
@@ -48,8 +52,14 @@ function Join-Folder {
     return $path
 }
 
-Say "SNMAS mods uninstaller"
-Say "======================"
+Say "Swords 'n Magic and Stuff mods uninstaller"
+Say "==========================================="
+Say ""
+Say "This removes the mods that install.cmd added, and puts back every file it replaced."
+if (-not $Yes) {
+    Say ""
+    Read-Host "Press Enter to uninstall, or close this window to cancel" | Out-Null
+}
 
 # --- Step 1: check that the game is closed -------------------------------------------------------
 
@@ -58,7 +68,7 @@ Say "Step 1: checking that the game is closed."
 # Changing files while the game runs could break the game.
 $running = Get-Process -Name "SNMAS-Win64-Shipping", "SNMAS" -ErrorAction SilentlyContinue
 if ($running) {
-    Stop-Uninstall "The game is running. Close it, then run uninstall.ps1 again. Nothing was changed."
+    Stop-Uninstall "The game is running. Close it, then run uninstall.cmd again. Nothing was changed."
 }
 Say "  The game is closed."
 
@@ -197,6 +207,7 @@ foreach ($folder in $records) {
 
     # --- Files: newest change first ------------------------------------------------------------------
     $files = @($record.files)
+    $removed = 0
     [array]::Reverse($files)
     foreach ($entry in $files) {
         if ($entry.action -eq "replaced") {
@@ -206,9 +217,10 @@ foreach ($folder in $records) {
         } elseif (Test-Path -LiteralPath $entry.path) {
             # The install added this file, so remove it.
             Remove-Item -LiteralPath $entry.path -Force
-            Say "  removed $($entry.path)"
+            $removed++
         }
     }
+    Say "  removed $removed files the install added"
 
     # --- Folders: remove the ones the install created, if they are empty now --------------------------
     $folders = @($record.folders)
@@ -229,5 +241,5 @@ if ((Test-Path -LiteralPath $BackupRoot) -and -not (Get-ChildItem -LiteralPath $
 }
 
 Say ""
-Say "Done. The mods are removed and every changed file is back the way it was."
+Say "Done. The mods are removed and every changed file is back the way it was." -ForegroundColor Green
 Finish 0

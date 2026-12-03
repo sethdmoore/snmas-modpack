@@ -25,7 +25,9 @@ param(
     # "yes" or "no" answers the Engine.ini question without asking.
     [string]$EngineIni = "",
     # Skips the "press Enter to close" pause at the end.
-    [switch]$NoPause
+    [switch]$NoPause,
+    # Skips the "press Enter to install" question at the start.
+    [switch]$Yes
 )
 
 # sha256 of the UE4SS_v4.0.0.zip that ships next to this script, from the official GitHub release.
@@ -35,7 +37,9 @@ $Ue4ssSha256 = "251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45
 $ErrorActionPreference = "Stop"
 
 # Prints a line on screen.
-function Say([string]$text) { Write-Host $text }
+function Say([string]$text, [string]$ForegroundColor = "") {
+    if ($ForegroundColor) { Write-Host $text -ForegroundColor $ForegroundColor } else { Write-Host $text }
+}
 
 # Waits for Enter before the window closes, so the messages stay readable.
 function Finish([int]$code) {
@@ -57,13 +61,23 @@ function Join-Folder {
     return $path
 }
 
-Say "SNMAS mods installer"
-Say "===================="
+Say "Swords 'n Magic and Stuff mods installer"
+Say "========================================="
+Say ""
+Say "This adds mods to Swords 'n Magic and Stuff:"
+Say "  Performance, loadout wheel, loadout scroll fix, UI scale, quest tracker, benchmark."
+Say "It copies them into the game's folder, with UE4SS, the mod loader they need."
+Say "It changes nothing outside the game folder, and it backs up every file it replaces."
+Say "uninstall.cmd undoes it."
+if (-not $Yes) {
+    Say ""
+    Read-Host "Press Enter to install, or close this window to cancel" | Out-Null
+}
 
 # The mod files sit in the "snmas-mods" folder next to this script.
 $Payload = Join-Path $PSScriptRoot "snmas-mods"
 if (-not (Test-Path -LiteralPath (Join-Path $Payload "Win64"))) {
-    Stop-Install "The folder 'snmas-mods' is missing next to install.ps1. Extract the whole zip, then run install.ps1 again."
+    Stop-Install "The folder 'snmas-mods' is missing next to install.cmd. Extract the whole zip, then run install.cmd again."
 }
 
 # --- Step 1: check that the game is closed -------------------------------------------------------
@@ -73,7 +87,7 @@ Say "Step 1: checking that the game is closed."
 # Looks for the game's running program. Changing files while the game runs could break the game.
 $running = Get-Process -Name "SNMAS-Win64-Shipping", "SNMAS" -ErrorAction SilentlyContinue
 if ($running) {
-    Stop-Install "The game is running. Close it, then run install.ps1 again. Nothing was changed."
+    Stop-Install "The game is running. Close it, then run install.cmd again. Nothing was changed."
 }
 Say "  The game is closed."
 
@@ -160,7 +174,7 @@ if (Test-Path -LiteralPath $BackupRoot) {
     $earlier = @(Get-ChildItem -LiteralPath $BackupRoot -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "install-record.json") })
 }
 if ($earlier.Count -gt 0) {
-    Stop-Install "The mods are already installed. Run uninstall.ps1 first, then run install.ps1 again. Nothing was changed."
+    Stop-Install "The mods are already installed. Run uninstall.cmd first, then run install.cmd again. Nothing was changed."
 }
 Say "  No earlier install."
 
@@ -174,7 +188,7 @@ $Ue4ssZip = Join-Path $Payload "UE4SS_v4.0.0.zip"
 $ue4ssBundled = Test-Path -LiteralPath $Ue4ssZip
 # UE4SS 3.x kept UE4SS.dll directly in Win64. Two copies of UE4SS would both load and conflict.
 if (Test-Path -LiteralPath (Join-Path $Win64 "UE4SS.dll")) {
-    Stop-Install "An older UE4SS (version 3) is installed in $Win64. Remove it first, then run install.ps1 again. Nothing was changed."
+    Stop-Install "An older UE4SS (version 3) is installed in $Win64. Remove it first, then run install.cmd again. Nothing was changed."
 }
 if ($ue4ssInstalled) {
     Say "  UE4SS is already installed. Keeping your copy and its settings."
@@ -221,7 +235,7 @@ foreach ($folder in $mustWrite) {
     if (-not (Test-Writable $folder)) {
         Stop-Install ("Windows does not allow changes in:`n  $folder`n" +
             "This happens when the Steam library is under Program Files. This installer does not ask for admin rights.`n" +
-            "Move the game to another Steam library (Steam > game Properties > Installed Files > Move install folder), then run install.ps1 again. Nothing was changed.")
+            "Move the game to another Steam library (Steam > game Properties > Installed Files > Move install folder), then run install.cmd again. Nothing was changed.")
     }
 }
 Say "  Allowed."
@@ -291,6 +305,7 @@ try {
     }
 
     $source = Join-Path $Payload "Win64"
+    $copied = 0
     # Lists every file the zip brings for the Win64 folder.
     foreach ($file in (Get-ChildItem -LiteralPath $source -Recurse -File)) {
         $relative = $file.FullName.Substring($source.Length).TrimStart("\", "/")
@@ -299,8 +314,9 @@ try {
         # Only our own files are in this folder. UE4SS comes from its zip above.
         if (-not $isOurs) { continue }
         Install-File $file.FullName (Join-Path $Win64 $relative)
-        Say "  copied $relative"
+        $copied++
     }
+    Say "  copied $copied mod files into $(Join-Path $Win64 'ue4ss\Mods')"
 
     # mods.txt tells UE4SS which mods to load. Add a line per mod, above UE4SS's Keybinds line,
     # which has to stay last. The file's own line endings are kept.
@@ -449,12 +465,13 @@ try {
     # Something failed part way. The record already lists every change made so far.
     Save-Record
     Stop-Install ("The install stopped: $($_.Exception.Message)`n" +
-        "Run uninstall.ps1 to undo the changes made so far.")
+        "Run uninstall.cmd to undo the changes made so far.")
 }
 
 Say ""
-Say "Done."
+Say "Done. The mods are installed." -ForegroundColor Green
 Say "  Start the game. ""Performance mod ON"" shows at the main menu. F9 turns it on and off."
+Say "  Loadout wheel: hold G. UI scale: Options, Video. Benchmark: Options, Video, or the End key."
 Say "  Backups and the record of changes: $BackupFolder"
 Say "  To undo everything: close the game and double-click uninstall.cmd."
 Finish 0
