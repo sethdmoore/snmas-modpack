@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Starts, stops and checks the game for agents, and reports crashes.
-# Usage: tools/game.sh status | launch | quit
+# Usage: tools/game.sh status | launch | quit | watch
 #   status  prints "running", "closed" or "crashed", and the crash summary when crashed
 #   launch  archives and closes a leftover crash, starts the game, waits for the title map; exit 1 on crash or timeout
 #   quit    sends "console quit" through the driver and waits for the process to exit
+#   watch   blocks while the game runs, then prints the status and exits 1 on a crash or close.
+#           Agents run it as a background command, so the harness wakes them the moment the game dies.
 # Exit codes: 0 ok, 1 crashed or timed out, 2 usage.
 # Env, or tools/local.env (gitignored): SNMAS_GAME_DIR, SNMAS_PREFIX (default: the Steam library's compatdata), LAUNCH_TIMEOUT (seconds, default 120).
 set -euo pipefail
@@ -117,8 +119,15 @@ quit)
     echo "still running after 30s" >&2
     exit 1
     ;;
+watch)
+    [ -z "$(game_pid)" ] && { status; exit 1; }
+    while [ -n "$(game_pid)" ] && [ -z "$(reporter_pid)" ] && [ -z "$(new_crashes)" ]; do sleep 2; done
+    sleep 2
+    status || true
+    exit 1
+    ;;
 *)
-    sed -n 2,8p "$0" >&2
+    sed -n 2,10p "$0" >&2
     exit 2
     ;;
 esac
