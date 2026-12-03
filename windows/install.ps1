@@ -335,17 +335,58 @@ try {
     Save-Record
     if ($added.Count -gt 0) { Say "  added to mods.txt: $($added -join ', ')" }
 
-    # The quest limit pak only fits the game version it was built from, so compare the game's pak size.
-    $questPak = Join-Folder $Payload "Paks" "~mods" "SNMAS_QuestLimit_P.pak"
-    if ((Test-Path -LiteralPath $questPak) -and (Test-Path -LiteralPath ($questPak + ".gamesize"))) {
-        $builtFor = (Get-Content -LiteralPath ($questPak + ".gamesize")).Trim()
-        $gamePak = Join-Path $PakFolder "SNM2020-WindowsNoEditor.pak"
-        $actual = (Get-Item -LiteralPath $gamePak).Length.ToString()
-        if ($builtFor -eq $actual) {
-            Install-File $questPak (Join-Folder $PakFolder "~mods" "SNMAS_QuestLimit_P.pak")
-            Say "  copied the quest limit pak to SNM2020\Content\Paks\~mods"
-        } else {
-            Say "  skipped the quest limit pak: it was built for a different game version."
+    # The quest limit pak is built here from the player's own game pak and a delta that holds no game data.
+    # Each source region is checked against its sha256 first, and the finished pak against its own, so a
+    # game update stops this step and QuestTracker keeps its 3 quests.
+    $questDelta = Join-Path $Payload "QuestPak"
+    $questManifest = Join-Path $questDelta "SNMAS_QuestLimit_P.manifest"
+    if (Test-Path -LiteralPath $questManifest) {
+        try {
+            $sources = @()
+            $edits = @()
+            $info = @{}
+            foreach ($line in (Get-Content -LiteralPath $questManifest)) {
+                $w = $line.Trim() -split '\s+'
+                if ($w[0] -eq "source") { $sources += ,@([int64]$w[1], [int]$w[2], $w[3], [int]$w[4]) }
+                elseif ($w[0] -eq "edit") { $edits += ,@([int]$w[1], $w[2]) }
+                elseif ($w[0]) { $info[$w[0]] = $w[1] }
+            }
+            $out = [System.IO.File]::ReadAllBytes((Join-Path $questDelta "SNMAS_QuestLimit_P.template"))
+            if ($out.Length -ne [int]$info["outsize"]) { throw "the delta is damaged" }
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            $gamePak = Join-Path $PakFolder "SNM2020-WindowsNoEditor.pak"
+            $stream = [System.IO.File]::Open($gamePak, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            try {
+                foreach ($src in $sources) {
+                    $buffer = [byte[]]::new($src[1])
+                    $null = $stream.Seek($src[0], [System.IO.SeekOrigin]::Begin)
+                    $got = 0
+                    while ($got -lt $buffer.Length) {
+                        $n = $stream.Read($buffer, $got, $buffer.Length - $got)
+                        if ($n -le 0) { throw "the game pak is shorter than expected" }
+                        $got += $n
+                    }
+                    $hash = ([System.BitConverter]::ToString($sha.ComputeHash($buffer)) -replace "-", "").ToLower()
+                    if ($hash -ne $src[2]) { throw "the game was updated, so its files no longer match" }
+                    [System.Buffer]::BlockCopy($buffer, 0, $out, $src[3], $buffer.Length)
+                }
+            } finally {
+                $stream.Dispose()
+            }
+            foreach ($edit in $edits) {
+                for ($i = 0; $i -lt $edit[1].Length / 2; $i++) {
+                    $out[$edit[0] + $i] = [System.Convert]::ToByte($edit[1].Substring(2 * $i, 2), 16)
+                }
+            }
+            $outHash = ([System.BitConverter]::ToString($sha.ComputeHash($out)) -replace "-", "").ToLower()
+            if ($outHash -ne $info["outsha256"]) { throw "the result does not match the expected checksum" }
+            $questTemp = Join-Path ([System.IO.Path]::GetTempPath()) ("snmas-quest-" + $stamp + ".pak")
+            [System.IO.File]::WriteAllBytes($questTemp, $out)
+            Install-File $questTemp (Join-Folder $PakFolder "~mods" $info["output"])
+            Remove-Item -LiteralPath $questTemp
+            Say "  built the quest limit pak in SNM2020\Content\Paks\~mods"
+        } catch {
+            Say "  quest limit pak not installed: $($_.Exception.Message). QuestTracker keeps working with 3 quests."
         }
     }
 

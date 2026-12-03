@@ -12,7 +12,9 @@ Linux (Steam with Proton), or installing by hand
    https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0. Extract it into <game>/SNM2020/Binaries/Win64
 2. Copy everything inside snmas-mods/Win64 into <game>/SNM2020/Binaries/Win64
 3. Open Win64/ue4ss/Mods/mods.txt and paste the lines from snmas-mods/mods.txt.add above the line "; Built-in keybinds"
-4. Linux only: in Steam, open the game's Properties and set Launch Options to:
+4. Optional, for more than 3 tracked quests: run python3 snmas-mods/QuestPak/apply-quest-pak.py <game folder that holds SNM2020>
+   It builds SNM2020/Content/Paks/~mods/SNMAS_QuestLimit_P.pak from your own game files and stops if the game was updated.
+5. Linux only: in Steam, open the game's Properties and set Launch Options to:
    WINEDLLOVERRIDES="dwmapi=n,b" %command%
 
 Optional, by hand: faster loading and sharper textures

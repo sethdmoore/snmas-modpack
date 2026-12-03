@@ -26,12 +26,10 @@ check-game:
 verify: check-game
 	$(PYTHON) -I tools/verify_names.py
 
-# Built from the player's own game pak. It holds patched game files, so the zip gets it only with QUEST_PAK=1.
+# Built from the player's own game pak. It holds patched game files, so it never ships. QUEST_PAK=1 ships a delta instead.
 pak: check-game verify
 	GAME_PAK="$(SNMAS_GAME_DIR)/SNM2020/Content/Paks/SNM2020-WindowsNoEditor.pak" REPAK="$(REPAK)" \
 		DIST="$(CURDIR)/dist/pak" mods/SNMAS_QuestTracker/pak/build.sh
-	@# The installer copies the pak only onto a game pak of this size, the version it was built from.
-	stat -c %s "$(SNMAS_GAME_DIR)/SNM2020/Content/Paks/SNM2020-WindowsNoEditor.pak" > dist/pak/SNMAS_QuestLimit_P.pak.gamesize
 
 dist: lint test verify
 	build/package.sh $(if $(UE4SS_ZIP),--ue4ss "$(UE4SS_ZIP)") $(if $(QUEST_PAK),--quest-pak dist/pak/SNMAS_QuestLimit_P.pak) $(if $(MODS),--mods "$(MODS)")

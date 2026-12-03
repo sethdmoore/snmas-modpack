@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds dist/snmas-mods-<version>.zip: install.ps1 and uninstall.ps1 at the top, everything else in snmas-mods/.
 #   --ue4ss <UE4SS_v4.0.0.zip>   bundles the official UE4SS zip unmodified. Its sha256 must match UE4SS_SHA256.
-#   --quest-pak <pak>            bundles the quest limit pak. It holds patched game files.
+#   --quest-pak <pak>            bundles a delta that rebuilds the quest limit pak from the player's own game pak.
+#                                No game bytes ship. Needs SNMAS_GAME_DIR, and REPAK if repak is not on PATH.
 #   --mods <name,name>           ships only the listed mods, plus shared/SNMASCommon. Default is every mod but TestDriver.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -65,8 +66,21 @@ else
 fi
 
 if [ -n "$QUEST_PAK" ]; then
-    mkdir -p "$PAYLOAD/Paks/~mods"
-    cp "$QUEST_PAK" "$QUEST_PAK.gamesize" "$PAYLOAD/Paks/~mods/"
+    : "${SNMAS_GAME_DIR:?--quest-pak needs SNMAS_GAME_DIR, the game folder that holds SNM2020/}"
+    mkdir -p "$PAYLOAD/QuestPak"
+    python3 -I "$REPO/build/quest_delta.py" "$SNMAS_GAME_DIR/SNM2020/Content/Paks/SNM2020-WindowsNoEditor.pak" \
+        "$QUEST_PAK" "$PAYLOAD/QuestPak" "${REPAK:-repak}"
+    cp "$REPO/build/apply-quest-pak.py" "$PAYLOAD/QuestPak/"
+    # Every region taken from the game must be all zeros in the template.
+    python3 -I - "$PAYLOAD/QuestPak" <<'PY'
+import sys
+d = sys.argv[1]
+t = open(d + "/SNMAS_QuestLimit_P.template", "rb").read()
+for line in open(d + "/SNMAS_QuestLimit_P.manifest"):
+    w = line.split()
+    if w and w[0] == "source" and any(t[int(w[4]):int(w[4]) + int(w[2])]):
+        sys.exit("quest delta still holds game bytes")
+PY
 fi
 
 cp "$REPO/config/Engine.ini.override" "$REPO/LICENSE" "$PAYLOAD/"
