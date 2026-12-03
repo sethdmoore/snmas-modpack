@@ -16,14 +16,16 @@ default:
 # Run lint and test.
 all: lint test
 
-# Check Lua and PowerShell syntax, and that build.cmd is current.
-lint: check-windows-cmd
+# Check Lua, PowerShell and shell syntax, and that build.cmd and INSTALL.txt are current.
+lint: check-windows-cmd check-install-txt
     #!/usr/bin/env bash
     set -euo pipefail
     mapfile -t files < <(find mods tests tools -name "*.lua" -not -path "*/pak/build/*")
     {{luac}} -p "${files[@]}"
     echo "lint: ${#files[@]} files ok"
     tools/check-ps1.sh windows/installer.ps1 windows/uninstaller.ps1
+    bash -n linux/install.sh linux/uninstall.sh linux/common.sh
+    echo "lint: shell scripts ok"
 
 # Run the mods against mock game objects.
 test:
@@ -124,7 +126,7 @@ windows-cmd out="build.cmd":
     if exist "%OUT%" rmdir /s /q "%OUT%"
     mkdir "%OUT%" || exit /b 1
     pushd native
-    zig cc -target x86_64-windows-gnu -O2 -g0 -shared -Wall -Wextra -Werror=date-time -fms-extensions -fno-ident -o SNMAS_Native\dlls\main.dll SNMAS_Native\src\main.c SNMAS_Native\src\profiler.c
+    zig cc -target x86_64-windows-gnu -O2 -g0 -shared -Wall -Wextra -Werror=date-time -fms-extensions -fno-ident -o SNMAS_Native\dlls\main.dll SNMAS_Native\src\main.c SNMAS_Native\src\profiler.c SNMAS_Native\src\update.c -lwinhttp
     set "RC=%errorlevel%"
     popd
     if not "%RC%"=="0" exit /b %RC%
@@ -141,3 +143,16 @@ check-windows-cmd:
     trap 'rm -f "$tmp"' EXIT
     just windows-cmd "$tmp"
     cmp -s "$tmp" build.cmd || { echo "build.cmd is stale, run: just windows-cmd" >&2; exit 1; }
+
+# Write docs/INSTALL.txt from build/INSTALL.template.txt and the #@ step comments in linux/install.sh and linux/uninstall.sh.
+install-txt out="docs/INSTALL.txt":
+    {{python}} -I build/gen_install_txt.py build/INSTALL.template.txt linux/install.sh linux/uninstall.sh > "{{out}}"
+
+# Fail if docs/INSTALL.txt differs from what install-txt would write.
+check-install-txt:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp=$(mktemp)
+    trap 'rm -f "$tmp"' EXIT
+    just install-txt "$tmp"
+    cmp -s "$tmp" docs/INSTALL.txt || { echo "docs/INSTALL.txt is stale, run: just install-txt" >&2; exit 1; }

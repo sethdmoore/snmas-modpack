@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds dist/snmas-mods-<version>.zip: install.cmd and uninstall.cmd at the top, everything else (with the PowerShell scripts they run) in snmas-mods/
+# Builds dist/snmas-mods-<version>.zip: install.cmd, uninstall.cmd, install.sh and uninstall.sh at the top, everything else (with the scripts they run) in snmas-mods/
 #   --ue4ss <UE4SS_v4.0.0.zip>   bundles the official UE4SS zip unmodified. Its sha256 must match UE4SS_SHA256.
 #   --quest-pak <pak>            bundles a delta that rebuilds the quest limit pak from the player's own game pak.
 #                                No game bytes ship. Needs SNMAS_GAME_DIR, and REPAK if repak is not on PATH.
@@ -35,6 +35,8 @@ mkdir -p "$WIN64/ue4ss/Mods"
 
 cp "$REPO/windows/install.cmd" "$REPO/windows/uninstall.cmd" "$STAGE/"
 cp "$REPO/windows/installer.ps1" "$REPO/windows/uninstaller.ps1" "$PAYLOAD/"
+cp "$REPO/linux/install.sh" "$REPO/linux/uninstall.sh" "$STAGE/"
+cp "$REPO/linux/common.sh" "$PAYLOAD/"
 cp -r "$REPO/mods/shared" "$WIN64/ue4ss/Mods/"
 LINES=""
 for dir in "$REPO"/mods/SNMAS_*/; do
@@ -48,6 +50,16 @@ for dir in "$REPO"/mods/SNMAS_*/; do
     # Diagnostics is for finding problems, so players turn it on themselves.
     if [ "$name" = SNMAS_Diagnostics ]; then LINES+="$name : 0"$'\r\n'; else LINES+="$name : 1"$'\r\n'; fi
 done
+# The native module runs the mod pack update check and the profiler (its hooks are off in native.cfg).
+# Its DLL is built by just native and stays out of git.
+if [ -z "$ONLY" ] || [[ "$ONLY" == *",SNMAS_Native,"* ]]; then
+    NATIVE=$REPO/native/SNMAS_Native
+    [ -f "$NATIVE/dlls/main.dll" ] || { echo "native/SNMAS_Native/dlls/main.dll is missing, run: just native" >&2; exit 1; }
+    mkdir -p "$WIN64/ue4ss/Mods/SNMAS_Native/dlls"
+    cp "$NATIVE/dlls/main.dll" "$REPO"/native/licenses/*.txt "$WIN64/ue4ss/Mods/SNMAS_Native/dlls/"
+    cp "$NATIVE/native.cfg" "$WIN64/ue4ss/Mods/SNMAS_Native/"
+    LINES+="SNMAS_Native : 1"$'\r\n'
+fi
 if [ -n "$ONLY" ]; then
     for want in ${ONLY//,/ }; do
         [ -d "$WIN64/ue4ss/Mods/$want" ] || { echo "--mods: no shippable mod $want" >&2; exit 2; }
@@ -92,12 +104,13 @@ while IFS= read -r line; do
     [ -n "$mod" ] || continue
     case "$mod" in
         SNMAS_Perf) d="F9 turns it on or off. A message shows at the main menu." ;;
-        SNMAS_LoadoutScroll) d="No keys. The mouse wheel stops switching loadouts while a menu is open." ;;
+        SNMAS_LoadoutScroll) d="No keys. While a menu is open (the mouse cursor shows), the mouse wheel scrolls it and your own wheel bindings pause." ;;
         SNMAS_LoadoutWheel) d="A radial loadout wheel and loadout icons in the inventory." ;;
         SNMAS_UIScale) d="No keys. Scales the interface for large monitors." ;;
         SNMAS_QuestTracker) d="[ and ] scroll the quest tracker when it holds many quests. Rebind them in Options > Input." ;;
         SNMAS_Benchmark) d="End starts a camera flyover that measures frame rate." ;;
         SNMAS_ModManager) d="A Mods button in the title screen's main menu switches mods on or off." ;;
+        SNMAS_Native) d="Runs the mod pack update check at game start. Its profiler hooks are off." ;;
         SNMAS_Diagnostics) d="Off by default. Measures what slows the game down. Set its line in mods.txt to 1 to use it." ;;
         *) d="" ;;
     esac

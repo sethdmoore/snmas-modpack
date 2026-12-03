@@ -40,20 +40,21 @@
   - `normalize_pe.py` is called by `build.sh`.
 - `tests/` holds `run.sh`, which runs `mock.lua` and the `mock_*.lua` files. The mocks stand in for game objects, so the tests need no game.
 - `tools/` holds helper scripts. `dev-install.sh` links the mods into the game. `verify_names.py` checks the game names. `check-ps1.sh` checks the PowerShell scripts without PowerShell. The rest support profiling and driving the game.
-- `build/` packages the zip (`package.sh`) and builds the quest delta (`quest_delta.py`).
+- `build/` packages the zip (`package.sh`), builds the quest delta (`quest_delta.py`) and writes `docs/INSTALL.txt` (`gen_install_txt.py`).
 - `windows/` holds `installer.ps1` and `uninstaller.ps1`, the scripts the player runs.
+- `linux/` holds `install.sh`, `uninstall.sh` and `common.sh`, the Linux equivalents. The zip puts the first two at the top. `--game` and `--steam` point them at a fake game folder for tests.
 - `docs/` holds `developer-notes.md`, `INSTALL.txt` (it ships in the zip), `loadout-wheel.md` and `clips/`, the images for the README.
 - `dist/` and `native/SNMAS_Native/dlls/` are build output. Git ignores them.
 
 ## Workflow
 
 - `just test` runs the mock tests.
-- `just lint` checks the Lua syntax, the PowerShell scripts and whether `build.cmd` is current. `just all` runs lint, then test.
+- `just lint` checks the Lua syntax, the PowerShell scripts, the Linux scripts (`bash -n`) and whether `build.cmd` and `docs/INSTALL.txt` are current. `just all` runs lint, then test.
 - `just verify` checks every name in each `names.lua` against the installed game. After a game update, it prints close matches for each name that is missing. It needs `SNMAS_GAME_DIR` and repak.
 - `just install-dev` links the repo's mods and the quest pak into the game, for hot reload. It needs UE4SS already installed in the game, and the game closed. It never replaces a real file or folder.
 - `just uninstall-dev` removes those links and their lines in `mods.txt`. It removes only links that point into this repo. The game must be closed.
 - With `EnableAutoReloadingLuaMods = 1` in `UE4SS-settings.ini`, a mod reloads in game when its `Scripts` folder changes.
-- `just dist` builds `dist/snmas-mods-<version>.zip`. It runs lint, test and verify first.
+- `just dist` builds `dist/snmas-mods-<version>.zip`. It runs lint, test and verify first. It needs `native/SNMAS_Native/dlls/main.dll`, so run `just native` before it.
   - `UE4SS_ZIP` bundles the UE4SS zip.
   - `QUEST_PAK=1` bundles the quest delta.
   - `MODS=SNMAS_Perf,SNMAS_LoadoutScroll` ships only the mods listed.
@@ -61,6 +62,7 @@
 - `just native` builds `native/SNMAS_Native/dlls/main.dll` with the pinned zig, and writes `SHA256SUMS` next to it.
 - `just native-verify` builds the native module at two paths and fails unless both sha256 hashes match.
 - `just windows-cmd` rewrites `build.cmd`.
+- `just install-txt` rewrites `docs/INSTALL.txt` from `build/INSTALL.template.txt` and the `#@` step comments in `linux/install.sh` and `linux/uninstall.sh`. Do not edit `docs/INSTALL.txt` by hand. `just lint` fails while it is stale.
 
 ### Environment variables
 

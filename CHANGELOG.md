@@ -10,6 +10,8 @@
 - Performance: townspeople no longer walk in slow motion with F9 on. Their path following now runs every frame, and their AI is slowed by the distance to the NPC, not to the spot where it spawned.
 - The README lists the known co-op problems in 0.1.4.
 - `docs/developer-notes.md` explains each problem the mods fix, with the fix to make in the game's own project.
+- Linux: `install.sh` and `uninstall.sh` at the top of the zip find the game through Steam, install the mods and the quest pak, keep your `mods.txt` lines, and print the launch option. `INSTALL.txt` is generated from the scripts.
+- The zip ships the native module, which runs the update check, with its license notices.
 - The Mods page switches each mod with the game's own on/off checkbox.
 - The Mods button reads "MODS (update recommended)" and a notice shows once per launch when GitHub lists a newer mod pack release. The native module fetches the release list with Windows' own HTTP client, so no console window opens. Set `update_check = 0` in `SNMAS_Native/native.cfg` to turn the check off.
 

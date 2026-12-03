@@ -8,13 +8,16 @@ UE4SS Lua mods for [Swords 'n Magic and Stuff](https://store.steampowered.com/ap
 
 About 2.5 times the frame rate. A busy area went from 60 FPS to 140 to 165 FPS (RTX 4080 SUPER, 4K). The game is limited by one CPU thread, not the graphics card, so the mod makes distant objects update less often and moves engine work onto other threads.
 
-### Loadout scroll fix
+### Mouse wheel binding conflict fix
 
-Stops the mouse wheel from switching loadouts while a menu is open, so the wheel only scrolls the menu.
+- While a menu is open (the game shows the mouse cursor, as in the journal, inventory, bank and settings), the mouse wheel scrolls it.
+- Your own mouse wheel bindings pause meanwhile, wheel up and wheel down both. They come back when the menu closes.
 
 ### Loadout wheel
 
 A radial loadout wheel (hold `G`), and loadout icons in the inventory.
+
+The icon choices are spoiler free. They show only icons of items in your inventory.
 
 ![Loadout wheel](docs/clips/loadoutwheel.webp)
 
@@ -22,11 +25,15 @@ A radial loadout wheel (hold `G`), and loadout icons in the inventory.
 
 Interface scale for large monitors, from a slider in Options, Video.
 
+- The slider runs from 40% to 115% (`MinScale` and `MaxScale` in its `config.lua`).
+- The cap is 115% because menus such as the bank overflow the screen at about 110% and above, and the game's interface is already too large at 4K.
+- Editing `config.lua` passes these limits. Menus may then not fit on screen.
+
 ![UI scale slider](docs/clips/uiscale.webp)
 
 ### Quest tracker
 
-Track more than 3 quests at once. Past 6, the tracker scrolls with `[` and `]`, which can be rebound in Options, Input.
+Track more than 3 quests at once. Past 6, the tracker scrolls with `[` and `]` by default. Rebind them in Options, Input.
 
 ![Six tracked quests](docs/clips/questtracker-6.webp)
 
@@ -42,7 +49,7 @@ A Mods button in the title screen's main menu. It switches mods on and off, and 
 
 ### Diagnostics
 
-Off by default. Measures which objects slow the game down. A developer tool, not in the release zip.
+Ships in the zip, off by default. Measures which objects slow the game down. A developer tool. To use it, set `SNMAS_Diagnostics : 1` in `mods.txt`.
 
 ### Shared helpers
 
@@ -51,23 +58,27 @@ Helpers the mods share.
 ## Is this safe?
 
 - The mods are plain-text Lua scripts. Every line is readable in `mods/`.
-- The only program in the zip is UE4SS v4.0.0, the mod loader, unmodified from its [official release](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0). The installer refuses a copy whose sha256 differs.
-- The installer is a readable PowerShell script, `windows/installer.ps1`. It downloads nothing. It changes only the game folder, plus the game's settings file if you say yes to the optional step.
+- The zip holds two programs. One is UE4SS v4.0.0, the mod loader, unmodified from its [official release](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0). The installer refuses a copy whose sha256 differs. The other is `SNMAS_Native/dlls/main.dll`, built from the C sources in `native/` (`just native-verify` checks the build is reproducible).
+- The installers are readable scripts, `windows/installer.ps1` and `linux/install.sh`. They download nothing. They change only the game folder, plus (on Windows) the game's settings file if you say yes to the optional step.
+- "Windows protected your PC" (SmartScreen) appears for any program that Microsoft has not seen often. These scripts are not signed with a paid certificate, so Windows warns. It does not mean the files were scanned and found harmful.
+- To check the files yourself, compare the zip's sha256 with `SHA256SUMS` (below). Paste the sha256 into the search box on [VirusTotal](https://www.virustotal.com/gui/home/search) to read its report. `tools/virustotal.sh <file>` prints the hash and the report link.
 - Each release has `SHA256SUMS` and its signature `SHA256SUMS.asc`, made with the same key that signs the commits here, which GitHub marks Verified. The public key is at https://github.com/sethdmoore.gpg.
-- To check a download on Windows, run `Get-FileHash .\snmas-mods-<version>-with-ue4ss.zip` in PowerShell, and compare the hash with `SHA256SUMS`.
+- To check a download on Windows, run `Get-FileHash .\snmas-mods-<version>-with-ue4ss.zip` in PowerShell. On Linux, run `sha256sum snmas-mods-<version>-with-ue4ss.zip`. Compare the hash with `SHA256SUMS`.
 
 ## Install on Windows
 
 1. Download `snmas-mods-<version>-with-ue4ss.zip` from [Releases](https://github.com/sethdmoore/snmas-modpack/releases).
 2. Extract the whole zip anywhere, for example Downloads. The installer finds the game itself.
 3. Close the game. The installer stops without changing anything while the game runs.
-4. Double-click `install.cmd`. If Windows shows "Windows protected your PC", click "More info", then "Run anyway".
+4. Double-click `install.cmd`. If Windows shows "Windows protected your PC", read "Is this safe?" above and check the files first.
 5. It finds the game through Steam, or asks you to pick the game folder. Then start the game.
 
 ## Install on Linux
 
-- Use the same zip as on Windows. `install.cmd` does not run on Linux, so follow `docs/INSTALL.txt` (it ships in the zip) to copy `snmas-mods/Win64` into the game's `SNM2020/Binaries/Win64`.
-- In Steam, open the game's Properties and set the launch option to `WINEDLLOVERRIDES="dwmapi=n,b" %command%`.
+- Use the same zip as on Windows. Extract it, close the game, and run `bash install.sh` in the extracted folder.
+- It finds the game through Steam's library folders, copies the mods, keeps the lines you set in `mods.txt`, and builds the quest limit pak from your own game files when the zip has the delta.
+- It never edits Steam's files. It prints the launch option for you to set in the game's Properties: `WINEDLLOVERRIDES="dwmapi=n,b" %command%`
+- If `install.sh` does not work, follow `INSTALL.txt` (it ships in the zip) by hand.
 
 ## Turn a mod off
 
@@ -77,7 +88,7 @@ Helpers the mods share.
 ## Uninstall
 
 - Windows: close the game, then double-click `uninstall.cmd`. It undoes only what the install changed.
-- Linux: see "Uninstall by hand" in `docs/INSTALL.txt`.
+- Linux: close the game, then run `bash uninstall.sh`. If it does not work, see "Uninstall by hand" in `INSTALL.txt`.
 
 ## Co-op
 
@@ -95,4 +106,5 @@ Helpers the mods share.
 ## License
 
 - `SPDX-License-Identifier: 0BSD`, see `LICENSE`.
-- The `with-ue4ss` zip bundles [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS), which is MIT licensed, as `UE4SS_v4.0.0.zip` with the official release's sha256 `251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45`. `UE4SS-LICENSE` ships next to it, as MIT requires. Check the zip with `Get-FileHash -Algorithm SHA256` on Windows or `sha256sum` on Linux. `build/package.sh` and `installer.ps1` both refuse a different hash.
+- The `with-ue4ss` zip bundles [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS), which is MIT licensed, as `UE4SS_v4.0.0.zip` with the official release's sha256 `251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45`. `UE4SS-LICENSE` ships next to it, as MIT requires. Check the zip with `Get-FileHash -Algorithm SHA256` on Windows or `sha256sum` on Linux. `build/package.sh`, `installer.ps1` and `install.sh` all refuse a different hash.
+- The zip bundles the native module `SNMAS_Native/dlls/main.dll`, built with [Zig](https://ziglang.org/) as a cross compiler. It links code from [mingw-w64](https://www.mingw-w64.org/) (ZPL 2.1) and the Zig compiler_rt (MIT). Their license texts ship next to the DLL, from `native/licenses/`.
