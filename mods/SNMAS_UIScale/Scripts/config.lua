@@ -9,6 +9,8 @@ return {
 
     -- A "UI Scale" slider on the game's Video settings page, with the same range and step.
     SettingsSlider = true,
+    -- How often to look again for the settings page class until the game has loaded it, with no limit.
+    SettingsPageRetryMs = 3000,
     SettingLabel = "UI Scale",
     SettingsPageClass = "/Game/UI/OptionsMenu/Pages/VideoSettingsPage.VideoSettingsPage_C",
     SliderClass = "/Game/UI/OptionsMenu/StyledAutoSettings/SettingControls/StyledSliderSetting.StyledSliderSetting_C",

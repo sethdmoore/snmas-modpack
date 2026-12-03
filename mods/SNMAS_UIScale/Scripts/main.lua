@@ -291,14 +291,15 @@ end
 -- applies the scale on release, because applying mid-drag rescales the menu under the cursor.
 local menu = { page = nil, slider = nil, inner = nil, label = nil, last = nil, loop = nil }
 
-local function LoadClass(path)
+-- quiet skips the log line and the LoadAsset, for the retries that wait for the game to load a class.
+local function LoadClass(path, quiet)
     local c = StaticFindObject(path)
-    if not (c and c:IsValid()) then
+    if not (c and c:IsValid()) and not quiet then
         pcall(LoadAsset, path:match("^(.-)%."))
         c = StaticFindObject(path)
     end
     if c and c:IsValid() then return c end
-    log("class not found: %s", path)
+    if not quiet then log("class not found: %s", path) end
     return nil
 end
 
@@ -664,20 +665,33 @@ local function TryAddRow(page)
     ExecuteInGameThreadAfterFrames(5, attempt)
 end
 
+-- The settings page class is not loaded at a cold start, so it is looked up again every few seconds until the game
+-- has loaded it. NotifyOnNewObject needs the class to exist when it is registered.
+local function SetupSettingsRow(quiet)
+    local pageClass = LoadClass(Config.SettingsPageClass, quiet)
+    if not pageClass then return false end
+    -- The game builds the settings menu once and reuses it, so pages that already exist get the row now.
+    local found = 0
+    for _, page in ipairs(FindAllOf(Name(pageClass)) or {}) do
+        if page:IsValid() and IsLivePage(page) then
+            found = found + 1
+            TryAddRow(page)
+        end
+    end
+    log("found %d live settings page(s)", found)
+    NotifyOnNewObject(Config.SettingsPageClass, function(page) TryAddRow(page) end)
+    return true
+end
+
 if Config.SettingsSlider then
     ExecuteInGameThread(function()
-        local pageClass = LoadClass(Config.SettingsPageClass)
-        if not pageClass then return end
-        -- The game builds the settings menu once and reuses it, so pages that already exist get the row now.
-        local found = 0
-        for _, page in ipairs(FindAllOf(Name(pageClass)) or {}) do
-            if page:IsValid() and IsLivePage(page) then
-                found = found + 1
-                TryAddRow(page)
-            end
-        end
-        log("found %d live settings page(s)", found)
-        NotifyOnNewObject(Config.SettingsPageClass, function(page) TryAddRow(page) end)
+        if SetupSettingsRow(false) then return end
+        -- The game may load the page class only when a player first opens Options, so there is no limit.
+        local retry
+        retry = LoopInGameThreadWithDelay(Config.SettingsPageRetryMs, function()
+            local ok, done = pcall(SetupSettingsRow, true)
+            if ok and done then CancelDelayedAction(retry) end
+        end)
     end)
 end
 

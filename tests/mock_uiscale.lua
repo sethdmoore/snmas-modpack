@@ -19,8 +19,8 @@ local newObjectCbs = {}
 function NotifyOnNewObject(path, cb) newObjectCbs[path] = cb end
 local hooks = {}
 function RegisterHook(path, pre, post) hooks[path] = { pre = pre, post = post } end
-local loops = {}
-function LoopInGameThreadWithDelay(ms, f) loops[#loops + 1] = f return #loops end
+local loops, loopMs = {}, {}
+function LoopInGameThreadWithDelay(ms, f) loops[#loops + 1] = f loopMs[f] = ms return #loops end
 
 -- A HUD laid out for a 1920x1080-unit canvas, anchored top-left like the game's UI_Player.
 local addr = 100
@@ -109,6 +109,7 @@ function StaticFindObject(p)
     if p == "/Script/Engine.Default__GameUserSettings" then return gusCdo end
     if p == "/Script/UMG.Default__WidgetBlueprintLibrary" then return wbl end
     if p:find("StyledSliderSetting_C") then return SLIDER_CLASS end
+    if p:find("VideoSettingsPage_C") and PAGE_CLASS_LOADED == false then return Obj({ valid = false, IsValid = function() return false end }) end
     if p:find("VideoSettingsPage_C") then return Named("VideoSettingsPage_C", "WidgetBlueprintGeneratedClass") end
     return Obj()
 end
@@ -336,5 +337,35 @@ check(math.abs(inner.value - (0.55 - 0.4) / 0.75) < 1e-6 and label.text == "55%"
 -- Closing the page stops the loop.
 page.valid = false poll()
 check(next(cancelled) ~= nil, "poll loop cancelled when the page closes")
+-- Cold start: the settings page class is not loaded yet, then the game loads it. The row is added once.
+page.valid = true
+box.kids = { existingRow }
+LIVE_PAGES = {}
+newObjectCbs = {}
+PAGE_CLASS_LOADED = false
+local loopsBeforeCold = #loops
+load() RunFrames()
+local retry
+for i = loopsBeforeCold + 1, #loops do if loopMs[loops[i]] == 3000 then retry = loops[i] end end
+check(retry ~= nil, "class missing at startup: a retry loop is started")
+check(newObjectCbs["/Game/UI/OptionsMenu/Pages/VideoSettingsPage.VideoSettingsPage_C"] == nil, "nothing registered while the class is missing")
+local function countCancelled() local n = 0 for _ in pairs(cancelled) do n = n + 1 end return n end
+local c0 = countCancelled()
+for _ = 1, 500 do retry() end
+check(countCancelled() == c0 and #box.kids == 1, "still no row, and no give-up, after 500 retries while the class is missing")
+PAGE_CLASS_LOADED = true
+LIVE_PAGES = { page }
+local cancelledBefore = 0
+for _ in pairs(cancelled) do cancelledBefore = cancelledBefore + 1 end
+retry() RunFrames()
+local cancelledAfter = 0
+for _ in pairs(cancelled) do cancelledAfter = cancelledAfter + 1 end
+check(newObjectCbs["/Game/UI/OptionsMenu/Pages/VideoSettingsPage.VideoSettingsPage_C"] ~= nil, "class loaded later: registers for new pages")
+check(#box.kids == 2 and box.kids[1] == created.row, "class loaded later: the row is added to the live page")
+check(cancelledAfter == cancelledBefore + 1, "the retry loop stops once the class is found")
+newObjectCbs["/Game/UI/OptionsMenu/Pages/VideoSettingsPage.VideoSettingsPage_C"](page) RunFrames()
+check(#box.kids == 2, "the row is added once")
+PAGE_CLASS_LOADED = nil
+
 os.remove(SAVE)
 print("all UIScale checks passed")
