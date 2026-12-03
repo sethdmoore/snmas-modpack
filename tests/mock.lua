@@ -101,6 +101,11 @@ for i=1,3000 do
   comps[#comps+1] = Obj("ParticleSystemComponent", {owner=a})
   comps[#comps+1] = Obj("WidgetComponent", {owner=a, widget=Obj("Widget_AI_Healthbar_C", {timer=0.0166, TargetActor=a})})
 end
+-- AI controllers stay at their spawn point. Their behavior tree must follow the distance of the pawn they drive.
+BT_NEAR = Obj("BehaviorTreeComponent", {owner = Obj("BP_AI_Controller_C", {dist = 30000, K2_GetPawn = function() return npcs[1] end})})
+BT_FAR = Obj("BehaviorTreeComponent", {owner = Obj("BP_AI_Controller_C", {dist = 0, K2_GetPawn = function() return npcs[3000] end})})
+comps[#comps + 1] = BT_NEAR
+comps[#comps + 1] = BT_FAR
 PPV = nil
 if os.getenv("MOCK_MP") or os.getenv("MOCK_CLIENT") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_NETRATE") or os.getenv("MOCK_EXEMPT") then MP_ON = not os.getenv("MOCK_MPLATE") MP_P2 = Obj("BP_PlayerCharacter_C", {dist=35000}) end
 if MP_P2 then
@@ -165,6 +170,7 @@ if arg[2] == "reload" then
   binds.F9(); binds.F9()
   for i=1,300 do stepFn() end
   local throttled=0 for _,c in ipairs(comps) do if (c.iv or 0)~=0 then throttled=throttled+1 end end
+  print("behavior tree by pawn, near matches its pawn:", BT_NEAR.iv == comps[2].iv, "far:", BT_FAR.iv or 0)
   print("before reload throttled:", throttled, "shared off bytes:", #(SHARED["PerfProbe.off"] or ""), "cvars:", SHARED["PerfProbe.cvars"])
   binds, stepFn, delayFns = {}, nil, {}
   LoadMods()

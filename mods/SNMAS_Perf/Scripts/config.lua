@@ -59,7 +59,8 @@ return {
         ["SkeletalMeshComponent"] = 0.5,          -- 3.3 ms
         ["WA_LootActorWidget_C"] = 0.5,           -- 2.0 ms
         ["RPGCharacterMovementComponent"] = 0.066, -- 1.9 ms, NPCs could fall through floors at long intervals
-        ["PathFollowingComponent"] = 0.066,       -- 0.9 ms
+        -- PathFollowingComponent is left out on purpose. The movement component drops the path request on each of
+        -- its ticks, so path following must tick at least as often, or the NPC brakes between requests.
         -- Added from the second F7 profile, with F9 on.
         ["BehaviorTreeComponent"] = 0.15,         -- 0.8 ms, AI decisions. Distant NPCs react a little later.
         ["TimelineComponent"] = 0.066,            -- 0.55 ms

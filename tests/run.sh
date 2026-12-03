@@ -117,6 +117,7 @@ check "$wx" $'real key right after the fake one adds none:\ttrue'
 reload=$(cd "$TMP" && "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" reload 2>&1)
 check "$reload" $'after full restore throttled:\t0\turo left on:\t0'
 check "$reload" $'before reload throttled:\t[1-9]'
+check "$reload" $'behavior tree by pawn, near matches its pawn:\ttrue\tfar:\t0\.15'
 
 # The other mods' mocks print their own checks and fail with a Lua error.
 other() {

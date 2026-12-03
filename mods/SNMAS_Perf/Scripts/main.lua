@@ -70,11 +70,23 @@ local function Track(o, mc, pawn, pc)
     opt.seen[addr] = true
     local owner = mc.kind == "actor" and o or try(function() return o:GetOwner() end)
     -- Component templates inside Blueprint classes have no owning actor.
-    if not owner or not owner:IsValid() or C.OwnedByPlayer(owner, pawn, pc) then return end
+    if not owner or not owner:IsValid() then return end
     -- Never touch anything a player is: pawns, ghosts, controllers, and any pawn the player list named.
-    local oc = try(C.ShortClass, owner)
-    if oc == N.PlayerPawnClass.name or oc == C.GhostClass or (oc and oc:find("PlayerController", 1, true))
-        or opt.playerAddrs[owner:GetAddress()] then return end
+    local function IsPlayer(a)
+        if C.OwnedByPlayer(a, pawn, pc) then return true end
+        local ac = try(C.ShortClass, a)
+        return ac == N.PlayerPawnClass.name or ac == C.GhostClass or (ac and ac:find("PlayerController", 1, true))
+            or opt.playerAddrs[a:GetAddress()] or false
+    end
+    if IsPlayer(owner) then return end
+    -- An AI controller stays where it spawned (bAttachToPawn is false), so its path following and behavior tree
+    -- components are banded by the pawn it drives. Banded by the controller, path following slowed next to the
+    -- player while the pawn's movement ran every frame, and the pawn braked between requests: slow motion walking.
+    local driven = try(function() return owner:K2_GetPawn() end)
+    if driven and driven:IsValid() then
+        if IsPlayer(driven) then return end
+        owner = driven
+    end
     local orig = mc.kind == "actor" and try(function() return o:GetActorTickInterval() end)
                                      or try(function() return o:GetComponentTickInterval() end)
     local cur = orig or 0
