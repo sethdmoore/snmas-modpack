@@ -10,3 +10,6 @@ quest-probe-*.txt
 *.tsv
 uiscale.txt
 tools/local.env
+docs/clips/*.mp4
+mods/SNMAS_TestDriver/cmd.txt
+mods/SNMAS_TestDriver/result.txt

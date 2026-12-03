@@ -4,25 +4,61 @@ UE4SS Lua mods for [Swords 'n Magic and Stuff](https://store.steampowered.com/ap
 
 ## Mods
 
-- `SNMAS_Perf`: lowers how often distant objects update, and tunes engine settings. A busy area went from 60 to 140 FPS.
-- `SNMAS_LoadoutScroll`: stops the mouse wheel from switching loadouts while a menu is open, so the wheel only scrolls the menu.
-- `SNMAS_LoadoutWheel`: a radial loadout wheel and loadout icons in the inventory.
-- `SNMAS_UIScale`: interface scale for large monitors.
-- `SNMAS_QuestTracker`: track more quests at once, with a scrolling tracker.
-- `SNMAS_Benchmark`: repeatable camera flyover that measures frame rate. It may show places you have not reached, so it asks first. Start it from the Video settings page, or press `End`.
-- `SNMAS_ModManager`: a Mods button in the title screen's main menu. It switches mods on and off, and the change applies after a restart. Not tested in game yet.
-- `SNMAS_Diagnostics`: off by default. Measures which objects slow the game down.
-- `shared/SNMASCommon`: helpers the mods share.
+### SNMAS_Perf
+
+Lowers how often distant objects update, and tunes engine settings. A busy area went from 60 to 140 FPS.
+
+### SNMAS_LoadoutScroll
+
+Stops the mouse wheel from switching loadouts while a menu is open, so the wheel only scrolls the menu.
+
+### SNMAS_LoadoutWheel
+
+A radial loadout wheel (hold `G`), and loadout icons in the inventory.
+
+![Loadout wheel](docs/clips/loadoutwheel.webp)
+
+### SNMAS_UIScale
+
+Interface scale for large monitors, from a slider in Options, Video.
+
+![UI scale slider](docs/clips/uiscale.webp)
+
+### SNMAS_QuestTracker
+
+Track more than 3 quests at once. Past 6, the tracker scrolls with `[` and `]`, which can be rebound in Options, Input.
+
+![Six tracked quests](docs/clips/questtracker-6.webp)
+
+![Scrolling tracker](docs/clips/questtracker-scroll.webp)
+
+### SNMAS_Benchmark
+
+A repeatable camera flyover that measures frame rate. It may show places you have not reached, so it asks first. Start it from the Video settings page, or press `End`.
+
+![Benchmark flyover](docs/clips/benchmark.webp)
+
+### SNMAS_ModManager
+
+A Mods button in the title screen's main menu. It switches mods on and off, and the change applies after a restart. Not tested in game yet.
+
+### SNMAS_Diagnostics
+
+Off by default. Measures which objects slow the game down.
+
+### shared/SNMASCommon
+
+Helpers the mods share.
 
 ## Install on Windows
 
-- Extract the whole zip.
+- Download `snmas-mods-<version>-with-ue4ss.zip` from [Releases](https://github.com/sethdmoore/snmas-modpack/releases) and extract the whole zip.
 - Right-click `install.ps1` and choose "Run with PowerShell".
 - Start the game.
 
 ## Install on Linux
 
-- Use the same files as on Windows. `install.ps1` does not run on Linux, so follow `docs/INSTALL.txt` (it ships in the zip) to copy `snmas-mods/Win64` into the game's `SNM2020/Binaries/Win64`.
+- Use the same zip as on Windows. `install.ps1` does not run on Linux, so follow `docs/INSTALL.txt` (it ships in the zip) to copy `snmas-mods/Win64` into the game's `SNM2020/Binaries/Win64`.
 - In Steam, open the game's Properties and set the launch option to `WINEDLLOVERRIDES="dwmapi=n,b" %command%`.
 
 ## Turn a mod off
