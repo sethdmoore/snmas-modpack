@@ -36,4 +36,33 @@ return {
         kind = "engine", name = "GetConsoleVariableFloatValue",
         how = "KismetSystemLibrary function, called by name",
     },
+    InputSettings = {
+        kind = "engine", name = "/Script/Engine.Default__InputSettings",
+        how = "StaticFindObject, its action and axis mappings are the game's default bindings, AddActionMapping adds a mod's action",
+    },
+    F11Toggle = {
+        kind = "engine", name = "bF11TogglesFullscreen",
+        how = "read on InputSettings, F11 counts as taken by the game unless it is false",
+    },
+    InputPage = {
+        kind = "class", name = "/Game/UI/OptionsMenu/Pages/InputSettingsPage.InputSettingsPage_C",
+        asset = "/Game/UI/OptionsMenu/Pages/InputSettingsPage",
+        how = "FindAllOf, then a rebind row is added for each key a mod claims",
+    },
+    InputRowClass = {
+        kind = "class", name = "InputRow_C", asset = "/Game/UI/OptionsMenu/InputRow",
+        how = "class of the rebind row, copied from the page",
+    },
+    ActionMappingClass = {
+        kind = "class", name = "StyledActionMapping_C", asset = "/Game/UI/OptionsMenu/StyledAutoSettings/Input/StyledActionMapping",
+        how = "the AutoSettings rebind control, its ActionName set to the mod's action",
+    },
+    RowLabelVariable = {
+        kind = "property", name = "Label", asset = "/Game/UI/OptionsMenu/InputRow",
+        how = "row label text variable",
+    },
+    RowLabelText = {
+        kind = "widget", name = "LabelText", asset = "/Game/UI/OptionsMenu/InputRow",
+        how = "TextBlock found by name in the copied row",
+    },
 }

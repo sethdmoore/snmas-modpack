@@ -14,7 +14,7 @@ return {
     },
     InventoryProperty = {
         kind = "property", name = "PlayerInventory", asset = "/Game/Blueprints/PlayerComponents/C_PlayerComponent",
-        how = "array of ST_PlayerInventoryItem on the player component, the bag. The icon picker offers the icons of its items",
+        how = "array of ST_PlayerInventoryItem on the player component, the bag. The icon picker offers the icons of its items and reads the equipped hands from it",
     },
     LoadoutNameField = {
         kind = "property", name = "LoadoutName_14_11EF15D24E0D3AA74D2AB5A2560CDFF5", asset = "/Game/Blueprints/Misc/Struct/Struct_Loadouts",
@@ -35,6 +35,10 @@ return {
     LeftHandTag = {
         kind = "tag", name = "Item.Equipment.Slot.Hand.Left",
         how = "the slot tag of the left-hand item, whose icon is a loadout's default icon",
+    },
+    RightHandTag = {
+        kind = "tag", name = "Item.Equipment.Slot.Hand.Right",
+        how = "the slot tag of the right-hand item, whose icon a loadout can follow",
     },
     ItemDataSample = {
         kind = "asset", name = "/Game/Data/Items/DataAssets/Weapon_Dagger_Wooden",
@@ -72,6 +76,15 @@ return {
         kind = "class", name = "/Game/UI/UI/Player/WBP_HotSlot_Icon.WBP_HotSlot_Icon_C", asset = "/Game/UI/UI/Player/WBP_HotSlot_Icon",
         how = "the hotbar slot widget. One is the wheel host with its contents replaced by an empty canvas, the others are the loadout slots",
     },
+    GameButtonClass = {
+        kind = "class", name = "/Game/Blueprints/Debug/UI_Button.UI_Button_C", asset = "/Game/Blueprints/Debug/UI_Button",
+        how = "the game's text button, created for the icon picker's OK, hand, page and Cancel buttons",
+    },
+    GameButtonText = { kind = "property", name = "ButtonText", asset = "/Game/Blueprints/Debug/UI_Button", how = "FText variable of a button, its label" },
+    GameButtonTextBlock = { kind = "widget", name = "BTNText", asset = "/Game/Blueprints/Debug/UI_Button", how = "TextBlock inside a button, set as a fallback" },
+    GameButtonInner = { kind = "property", name = "Button", asset = "/Game/Blueprints/Debug/UI_Button", how = "the Button inside a UI_Button, polled for clicks" },
+    GameButtonStyle = { kind = "property", name = "ButtonStyle", asset = "/Game/Blueprints/Debug/UI_Button", how = "button style, copied from a live button of the game's" },
+    GameButtonFont = { kind = "property", name = "ButtonTextFont", asset = "/Game/Blueprints/Debug/UI_Button", how = "label font, copied from a live button of the game's" },
     SlotIconImage = {
         kind = "widget", name = "Icon", asset = "/Game/UI/UI/Player/WBP_HotSlot_Icon",
         how = "the picture in a slot, read as slot.Icon, gets SetBrushFromTexture",

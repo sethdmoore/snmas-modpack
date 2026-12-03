@@ -36,6 +36,7 @@ function LoopInGameThreadWithDelay(ms, fn) handle = handle + 1 loops[handle] = f
 function CancelDelayedAction(h) loops[h] = nil end
 function ExecuteInGameThread(fn) fn() end
 function ExecuteInGameThreadAfterFrames(_, fn) fn() end
+function ExecuteInGameThreadWithDelay() end
 local function tick(n) for _ = 1, n or 1 do local cur = {} for h, f in pairs(loops) do cur[#cur + 1] = f end for _, f in ipairs(cur) do f() end end end
 
 -- Panels and widgets
@@ -96,6 +97,15 @@ local function Button()
     b.SetBackgroundColor = function() end
     b.IsVisible = function() return true end
     return b
+end
+
+-- The game's text button: an inner Button, a label text block, ButtonText and ButtonStyle variables.
+local function MakeUIButton()
+    local txt = Leaf("TextBlock") txt.__name = "BTNText"
+    local root = Panel("SizeBox") root:AddChild(txt)
+    local w = UserWidget("UI_Button_C", root)
+    w.Button, w.txt = Button(), txt
+    return w
 end
 
 -- Game objects
@@ -227,7 +237,7 @@ local layout = Obj("WidgetLayoutLibrary", {
     GetViewportScale = function() return viewport.scale end,
     GetMousePositionOnViewport = function() return mouse end,
 })
-local textures = {}
+local textures, badTex = {}, {}
 local inputSettings = Obj("InputSettings", { added = {} })
 inputSettings.AddActionMapping = function(s, m) s.added[#s.added + 1] = m.ActionName:ToString() .. "=" .. m.Key.KeyName:ToString() end
 local wbl = Obj("WidgetBlueprintLibrary", {
@@ -237,6 +247,7 @@ local wbl = Obj("WidgetBlueprintLibrary", {
         local name = cls.__cls
         local w
         if name == "WBP_HotSlot_Icon_C" then w = MakeHost()
+        elseif name == "UI_Button_C" then w = MakeUIButton()
         elseif name == "InputRow_C" then w = MakeRow(nil)
         elseif name == "SettingRow_C" then w = MakeSettingRow(nil)
         elseif name == "StyledActionMapping_C" then
@@ -255,7 +266,14 @@ function StaticFindObject(path)
     if path:find("M_RadialHotbar") then return Obj("Material") end
     if path == "/Game/Blueprints/Misc/Struct/ST_PlayerInventoryItemvvv.ST_PlayerInventoryItemvvv" then return itemStruct end
     if path:find("WBP_HotSlot_Icon_C") then return Obj("WBP_HotSlot_Icon_C") end
+    if path:find("OnScreenErrorMsg_C:SetErrorMessage") then
+        local function prop(n, c) return { GetFName = function() return Str(n) end, GetClass = function() return { GetFName = function() return Str(c) end } end } end
+        return Obj("Function", { ForEachProperty = function(_, fn)
+            fn(prop("Message", "StrProperty")) fn(prop("ErrorColorOverride", "StructProperty")) fn(prop("Duration", "FloatProperty")) end })
+    end
     if path:find("OnScreenErrorMsg_C") then return Obj("OnScreenErrorMsg_C") end
+    if path:find("UI_Button_C") then return Obj("UI_Button_C") end
+    if badTex[path] then return Obj("Missing", { IsValid = function() return false end }) end
     if path:find("^/Game/Textures/") then textures[path] = textures[path] or Obj("Texture2D", { path = path }) return textures[path] end
     return Obj("Missing", { IsValid = function() return false end })
 end
@@ -298,7 +316,7 @@ end
 
 package.preload.UEHelpers = function() return {
     GetPlayerController = function() return pc end, GetWorld = function() return Obj("World") end,
-    GetGameInstance = function() return gi end,
+    GetGameInstance = function() return gi end, GetPlayer = function() return pc end,
 } end
 
 package.path = "mods/shared/SNMASCommon/?.lua;" .. package.path
@@ -343,42 +361,225 @@ local function hover(k, n)
     local a = math.rad(-90 + 360 / (n or 3) * k)
     mouse = { X = cx + math.cos(a) * 200, Y = cy + math.sin(a) * 200 }
 end
--- Inventory panel: icon, Change icon and Default
+-- Helpers for the picker tests
+local clockOffset, realOsClock = 0, os.clock
+os.clock = function() return realOsClock() + clockOffset end
+local function later(sec) clockOffset = clockOffset + sec tick() end
+local function findIn(p, cls) for _, c in ipairs(p.children or {}) do if c.__cls == cls then return c end local f = findIn(c, cls) if f then return f end end end
+local function uiButton(root, label)
+    for _, c in ipairs(root.children or {}) do
+        if c.__cls == "UI_Button_C" and c.txt.text == label then return c end
+        local f = uiButton(c, label) if f then return f end
+    end
+end
+local function allText(root, out)
+    out = out or {}
+    for _, c in ipairs(root.children or {}) do
+        if c.__cls == "TextBlock" and c.text then out[#out + 1] = c.text end
+        allText(c, out)
+    end
+    return out
+end
+local function hasText(root, text) for _, t in ipairs(allText(root)) do if t == text then return true end end return false end
+local function click(b) local i = b.Button i.pressed, i.hovered = true, true tick() i.pressed = false tick() i.hovered = false end
+local function pickerRoot()
+    local h = wheelObj()
+    for _, c in ipairs(h and h.WidgetTree.RootWidget.children or {}) do
+        if c.__cls == "Border" and c.children[1] and c.children[1].__cls == "VerticalBox" then return c end
+    end
+end
+local function savedFile() local f = io.open(MOD .. "/loadout-icons.txt") local t = f and f:read("*a") or "" if f then f:close() end return t end
+local function savedChoice(who) return savedFile():match("Tester\t" .. who .. "\t([^\t\n]+)\n") end
+local function gridOf(pb) return findIn(pb, "UniformGridPanel") end
+-- Visible cells, and cells that are empty inside the packed run: hidden, or visible after a collapsed one.
+local function packing(pb)
+    local vis, gaps, ended = 0, 0, false
+    for _, c in ipairs(gridOf(pb).children) do
+        local v = c.vis or 0
+        if v == 0 then vis = vis + 1 if ended or not (c.children[1] and c.children[1].tex) then gaps = gaps + 1 end
+        elseif v == 1 then ended = true else gaps = gaps + 1 end
+    end
+    return vis, gaps
+end
+local function pageInfo(pb) local p, n = table.concat(allText(pb), "\n"):match("Page (%d+) of %d+, (%d+) icons") return tonumber(p), tonumber(n) end
+local function pathsOnAllPages(pb)
+    local seen, count = {}, 0
+    local nextB = uiButton(pb, "Next >")
+    for _ = 1, 40 do
+        for _, c in ipairs(gridOf(pb).children) do
+            local t = c.children[1].tex
+            if (c.vis or 0) == 0 and t then seen[t.path] = (seen[t.path] or 0) + 1 count = count + 1 end
+        end
+        local p, n = pageInfo(pb)
+        if p * #gridOf(pb).children >= n then break end
+        click(nextB)
+    end
+    return seen, count
+end
+local function setOf(...) local t = {} for _, l in ipairs({ ... }) do for k in pairs(l) do t[k] = true end end return t end
+local function sizeOf(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+
+local printed = {}
+local realPrint = print
+print = function(...)
+    local line = table.concat({ ... }, " ")
+    if line:find("^%[LoadoutWheel%]") then printed[#printed + 1] = line else realPrint(...) end
+end
+
+-- Three bag icons whose textures never load. The packed grid must close over them.
+local badList = {}
+do
+    local paths = {}
+    for p in pairs(bagIcons) do paths[#paths + 1] = p end
+    table.sort(paths)
+    for _, p in ipairs(paths) do
+        if #badList < 3 and p ~= ItemIconsData.Weapon_Fist_Leather and p ~= ItemIconsData.Weapon_Dagger_Wooden then
+            badList[#badList + 1] = p badTex[p] = true
+        end
+    end
+end
+local goodIds = {}
+for _, id in ipairs(bagIds) do if not badTex[ItemIconsData[id]] then goodIds[#goodIds + 1] = id end end
+local fistIcon, daggerIcon = ItemIconsData.Weapon_Fist_Leather, ItemIconsData.Weapon_Dagger_Wooden
+local function expectedIcons(bag)
+    local t = setOf(bag, { [fistIcon] = true, [daggerIcon] = true })
+    for _, p in ipairs(badList) do t[p] = nil end
+    return t
+end
+
+-- Inventory panel: icon and Change icon
 check(#loadoutBox.children == 4 and #comboRow.children == 2, "panel got a controls row and the icon button")
 local iconBtn = comboRow.children[1]
 local btnRow = loadoutBox.children[4]
-local changeBtn, resetBtn = btnRow.children[1], btnRow.children[2]
+check(#btnRow.children == 1, "the inventory row has Change icon and no Default button")
+local changeBtn = btnRow.children[1]
 local panelImage = iconBtn.children[1]
-check(panelImage.tex and panelImage.tex.path:find("Icons_Dagger_Wooden"), "panel icon is the left-hand item's icon, found through a renamed field")
+check(panelImage.tex and panelImage.tex.path:find("Icons_Dagger_Wooden"), "panel icon follows the left hand, found through a renamed field")
 local function press(b) b.pressed, b.hovered = true, true tick() b.pressed = false tick() b.hovered = false end
 local function hostShown() local h = wheelObj() return h and shown(h) end
 press(iconBtn)
 check(hostShown(), "clicking the icon opens the picker from the inventory")
 local ph = wheelObj()
-local pickerBorder
-for _, c in ipairs(ph.WidgetTree.RootWidget.children) do if c.__cls == "Border" and c.children[1] and c.children[1].__cls == "VerticalBox" then pickerBorder = c end end
-check(pickerBorder and pickerBorder.vis == 0, "picker visible")
+local pb = pickerRoot()
+check(pb and pb.vis == 0, "picker visible")
 check(#slotBorders(ph) == 0 or slotBorders(ph)[1].vis == 1, "wheel slots hidden while picking from the inventory")
-local pgrid
-local function findIn(p, cls) for _, c in ipairs(p.children or {}) do if c.__cls == cls then return c end local f = findIn(c, cls) if f then return f end end end
-pgrid = findIn(pickerBorder, "UniformGridPanel")
-press(pgrid.children[3])
-local pf = io.open(MOD .. "/loadout-icons.txt") local ptxt = pf and pf:read("*a") or "" if pf then pf:close() end
-local pchosen = ptxt:match("Tester\tMelee\t([^\t\n]+)\n")
-check(pchosen ~= nil, "choosing an icon from the inventory saves it for the active loadout")
-tick(2)
-check(panelImage.tex and panelImage.tex.path == pchosen, "panel icon shows the chosen icon")
-local pnavs = {}
-for _, c in ipairs(pickerBorder.children[1].children) do if c.__cls == "HorizontalBox" then pnavs[#pnavs + 1] = c end end
-press(pnavs[#pnavs].children[3])
-check(not hostShown(), "Close hides the picker and the host")
+for _, label in ipairs({ "OK", "Use left hand icon", "Use right hand icon", "Cancel" }) do
+    check(uiButton(pb, label) ~= nil, "bottom button " .. label .. " is the game's UI_Button")
+end
+check(uiButton(pb, "OK").txt.text == "OK" and uiButton(pb, "OK").ButtonText ~= nil, "button label set through ButtonText and BTNText")
+
+-- Packing: bad textures are left out, the visible cells run from the first without a gap
+local expected = expectedIcons(bagIcons)
+local page, total = pageInfo(pb)
+check(total == sizeOf(expected), "the list holds the icons of the bag and hands that load (" .. tostring(total) .. "/" .. sizeOf(expected) .. ")")
+local vis, gaps = packing(pb)
+check(vis == 40 and gaps == 0, "first page is full with no empty cell (" .. vis .. "/" .. gaps .. ")")
+local seenAll, countAll = pathsOnAllPages(pb)
+check(countAll == total and sizeOf(seenAll) == total, "every icon is on exactly one page")
+do
+    local p, n = pageInfo(pb)
+    local v, g = packing(pb)
+    check(v == n - 40 * (p - 1) and g == 0, "last page holds the remainder with no empty cell (" .. v .. "/" .. g .. ")")
+end
+for _, p in ipairs(badList) do check(not seenAll[p], "an icon that fails to load is not offered") end
+local okSet = true
+for p in pairs(seenAll) do if not expected[p] then okSet = false end end
+check(okSet, "only icons of the bag and hands are offered")
+check(hasText(pb, "Left hand\nDagger Wooden") and hasText(pb, "Right hand\nFist Leather"), "side panel names the item in each hand")
+check(hasText(pb, "A hand icon follows your equipment\nand updates when it changes."), "side panel says a hand icon follows the equipment")
+check(hasText(pb, "Left hand icon"), "a loadout with no choice starts on the left hand icon")
+
+-- Back to page one, pick a cell, apply with OK
+click(uiButton(pb, "Next >"))
+local g1 = gridOf(pb).children[3]
+press(g1)
+local cellPath = g1.children[1].tex.path
+check(hasText(pb, "This icon"), "clicking an icon selects it")
+check(savedChoice("Melee") == nil, "a selection is not saved until OK")
+click(uiButton(pb, "OK"))
+check(savedChoice("Melee") == cellPath, "OK saves the selected icon for the active loadout")
+check(not hostShown(), "OK closes the picker and the host")
+check(panelImage.tex and panelImage.tex.path == cellPath, "panel icon shows the chosen icon")
+
+-- Hand icons
 press(changeBtn)
-check(hostShown(), "Change icon button opens the picker too")
-press(pnavs[#pnavs].children[3])
-press(resetBtn)
-local rf = io.open(MOD .. "/loadout-icons.txt") local rtxt = rf and rf:read("*a") or "" if rf then rf:close() end
-check(not rtxt:find("Melee", 1, true), "Default removes the saved choice")
-check(panelImage.tex and panelImage.tex.path:find("Icons_Dagger_Wooden"), "panel icon is back to the left-hand item")
+pb = pickerRoot()
+check(hostShown() and hasText(pb, "This icon"), "Change icon reopens on the saved choice")
+click(uiButton(pb, "Use right hand icon"))
+check(hasText(pb, "Right hand icon") and savedChoice("Melee") == cellPath, "Use right hand icon selects it, OK applies it")
+click(uiButton(pb, "OK"))
+check(savedChoice("Melee") == "hand:right" and panelImage.tex.path == fistIcon, "right hand choice shows the right-hand item's icon")
+press(changeBtn) pb = pickerRoot()
+click(uiButton(pb, "Use left hand icon"))
+click(uiButton(pb, "OK"))
+check(savedChoice("Melee") == "hand:left" and panelImage.tex.path == daggerIcon, "left hand choice shows the left-hand item's icon")
+press(changeBtn) pb = pickerRoot()
+press(gridOf(pb).children[5])
+click(uiButton(pb, "Cancel"))
+check(savedChoice("Melee") == "hand:left" and not hostShown(), "Cancel closes and keeps the saved choice")
+
+-- The hand icon follows the equipment: the left-hand item changes with the picker closed
+loadoutItems.Melee = { Item("Weapon_Fist_Leather", "Item.Equipment.Slot.Hand.Right"), Item(goodIds[2], "Item.Equipment.Slot.Hand.Left") }
+comp.NewLoadouts = LoadoutsArr()
+later(1)
+check(panelImage.tex and panelImage.tex.path == ItemIconsData[goodIds[2]], "the panel icon follows a new left-hand item")
+
+-- Inventory changes while the picker is open ---------------------------------------------------------------
+press(changeBtn) pb = pickerRoot()
+local function pretty(id) return (id:gsub("^%a+_", ""):gsub("_", " ")) end
+check(hasText(pb, "Left hand\n" .. pretty(goodIds[2])), "side panel shows the new left-hand item")
+-- the bag holds equipped items with slot tags, which then say what is in the hands
+comp.PlayerInventory = Arr({ Item(goodIds[3], "Item.Equipment.Slot.Hand.Left"), Item(goodIds[4], "Item.Equipment.Slot.Hand.Right"), Item(goodIds[5], "Item.Equipment.Slot.Head") })
+later(1)
+pb = pickerRoot()
+check(hasText(pb, "Left hand\n" .. pretty(goodIds[3])) and hasText(pb, "Right hand\n" .. pretty(goodIds[4])), "equipped bag items set the hands shown")
+local small = expectedIcons({ [ItemIconsData[goodIds[3]]] = true, [ItemIconsData[goodIds[4]]] = true, [ItemIconsData[goodIds[5]]] = true })
+small[daggerIcon], small[fistIcon] = nil, nil
+local pg, tot = pageInfo(pb)
+check(tot == sizeOf(small), "the list is rebuilt when the bag changes (" .. tostring(tot) .. "/" .. sizeOf(small) .. ")")
+local v2, g2 = packing(pb)
+check(v2 == tot and g2 == 0, "a short list fills its cells from the first (" .. v2 .. "/" .. g2 .. ")")
+check((uiButton(pb, "Next >").vis or 0) == 1, "page buttons are hidden when one page holds everything")
+-- the bag is emptied: the picker keeps working
+comp.PlayerInventory = Arr({})
+later(1)
+check(hostShown(), "an empty bag leaves the picker open")
+-- an icon texture is destroyed while shown
+comp.PlayerInventory = BagArr()
+later(1)
+pb = pickerRoot()
+local before1 = select(2, pageInfo(pb))
+local victim = gridOf(pb).children[2].children[1].tex.path
+textures[victim].__valid = false
+badList[#badList + 1] = victim
+press(gridOf(pb).children[1])
+local after1 = select(2, pageInfo(pb))
+local v3, g3 = packing(pb)
+check(after1 == before1 - 1 and g3 == 0, "a texture that went invalid is dropped without a gap (" .. before1 .. "/" .. after1 .. "/" .. g3 .. ")")
+-- the bag cannot be read: only the active loadout's icons stay, logged once
+comp.PlayerInventory = nil
+later(1)
+pb = pickerRoot()
+local seenLo = pathsOnAllPages(pb)
+check(sizeOf(seenLo) == 2 and seenLo[fistIcon] and seenLo[ItemIconsData[goodIds[2]]], "an unreadable bag leaves the active loadout's icons")
+-- the loadout being edited is deleted
+LASTMSG = nil
+loadoutNames = { "Mage", "Archer" }
+comp.NewLoadouts = LoadoutsArr()
+later(1)
+check(not hostShown(), "the picker closes when its loadout is deleted")
+check(LASTMSG and LASTMSG:find("deleted") ~= nil, "a message says so")
+check(savedChoice("Melee") == "hand:left", "nothing is saved for the deleted loadout")
+loadoutNames = { "Melee", "Mage", "Archer" }
+comp.NewLoadouts = LoadoutsArr()
+comp.PlayerInventory = BagArr()
+later(1)
+-- no inventory item is held: every reference is a widget or a path
+local warns = 0
+for _, l in ipairs(printed) do if l:find("could not read the bag", 1, true) then warns = warns + 1 end end
+check(warns == 1, "the unreadable bag is logged once (" .. warns .. ")")
+print = realPrint
+printed = {}
 
 down.G = true tick()
 local w = wheelObj()
@@ -443,127 +644,57 @@ local fo = io.open(MOD .. "/loadout-icons.txt") local offTxt = fo and fo:read("*
 check(offTxt:find("#editicons\t0", 1, true) ~= nil, "toggle state saved")
 gpBox.checked = true tick(2)
 
--- Icon picker -------------------------------------------------------------------------------------------------
+-- Icon picker from the wheel ---------------------------------------------------------------------------------
+loadoutItems.Melee = { Item("Weapon_Fist_Leather", "Item.Equipment.Slot.Hand.Right"), Item("Weapon_Dagger_Wooden", "Item.Equipment.Slot.Hand.Left") }
+comp.NewLoadouts = LoadoutsArr()
 down.G = true tick() hover(0) tick()
 down.B = true tick()
-local border
-for _, c in ipairs(w.WidgetTree.RootWidget.children) do if c.__cls == "Border" then border = c end end
+local border = pickerRoot()
 check(border and border.vis == 0, "B opens the icon picker over the wheel")
 down.G = false down.B = false tick()
 check(shown(w), "wheel stays open while picking, even after G is released")
-local grid
-local function find(p, cls) for _, c in ipairs(p.children or {}) do if c.__cls == cls then return c end local f = find(c, cls) if f then return f end end end
-grid = find(border, "UniformGridPanel")
-check(grid and #grid.children == 40, "40 icon buttons per page (" .. (grid and #grid.children or 0) .. ")")
-local b5 = grid.children[5]
-b5.pressed, b5.hovered = true, true tick()
-b5.pressed = false tick()
-local f = io.open(MOD .. "/loadout-icons.txt") local saved = f and f:read("*a") or "" if f then f:close() end
-check(saved:find("\nTester\tMelee\t/Game/Textures/UI/Icons/") ~= nil, "click saves the icon for this character and loadout")
-local chosen = saved:match("Tester\tMelee\t([^\t\n]+)\n")
+local wgrid = gridOf(border)
+check(wgrid and #wgrid.children == 40, "40 grid cells (" .. (wgrid and #wgrid.children or 0) .. ")")
+press(wgrid.children[5])
+local wpath = wgrid.children[5].children[1].tex.path
+click(uiButton(border, "OK"))
+local chosen = savedChoice("Melee")
+check(chosen == wpath and chosen:find("^/Game/Textures/UI/Icons/") ~= nil, "OK saves the icon for this character and loadout")
 check(slotTex(w, 1) and slotTex(w, 1).path == chosen, "wheel shows the new icon right away")
--- Next page, then close without switching
-local navs = {}
-for _, c in ipairs(border.children[1].children) do if c.__cls == "HorizontalBox" then navs[#navs + 1] = c end end
-local nav = navs[#navs]
-local nextBtn, closeBtn = nav.children[2], nav.children[3]
-local before = grid.children[1].children[1].tex
-nextBtn.pressed, nextBtn.hovered = true, true tick() nextBtn.pressed = false tick()
-check(grid.children[1].children[1].tex ~= before, "Next shows the next page")
-nextBtn.hovered = true
-local beforeFlag = grid.children[1].children[1].tex
+check(not shown(w) and #changed == 1, "OK closes the picker and the wheel without switching")
+-- Cancel, with the driver's shared click flag
+down.G = true tick() hover(0) tick() down.B = true tick() down.G, down.B = false, false tick()
+border = pickerRoot()
+local cancel = uiButton(border, "Cancel")
+cancel.Button.hovered = true
 SHARED["SNMAS.test.click"] = "1" tick()
-check(grid.children[1].children[1].tex ~= beforeFlag and SHARED["SNMAS.test.click"] == "", "the driver's shared click flag clicks the hovered button once")
-nextBtn.hovered = false
-closeBtn.pressed, closeBtn.hovered = true, true tick() closeBtn.pressed = false tick()
-check(not shown(w) and #changed == 1, "Close shuts the picker and wheel without switching")
+check(not shown(w) and SHARED["SNMAS.test.click"] == "" and #changed == 1 and savedChoice("Melee") == chosen,
+    "the driver's shared click flag clicks the hovered button once, Cancel changes nothing")
+cancel.Button.hovered = false
+-- B again closes the picker and the wheel
+down.G = true tick() hover(0) tick() down.B = true tick() down.B = false tick()
+down.B = true tick() down.B = false down.G = false tick()
+check(not shown(w), "the picker key closes the picker and the wheel")
 
--- Picker source: only items the player has -------------------------------------------------------------------
-local function openPickerFor(k, key)
-    down[key or "G"] = true tick() hover(k) tick()
-    down.B = true tick()
-    down[key or "G"], down.B = false, false tick()
+-- Only items in the bag are offered, whatever the loadouts hold
+comp.PlayerInventory = BagArr(chosen)
+local function openFromWheel(k)
+    down.G = true tick() hover(k) tick() down.B = true tick() down.G, down.B = false, false tick()
+    return pickerRoot()
 end
-local function pickerPaths(border)
-    local grid = find(border, "UniformGridPanel")
-    local navs = {}
-    for _, c in ipairs(border.children[1].children) do if c.__cls == "HorizontalBox" then navs[#navs + 1] = c end end
-    local nav = navs[#navs]
-    local out, order = {}, {}
-    for cat = 1, 12 do
-        local tab = navs[1].children[cat]
-        if tab and tab.vis ~= 1 then
-            local tb = tab
-            tb.pressed, tb.hovered = true, true tick() tb.pressed = false tick()
-            local firstPath
-            for _ = 1, 40 do
-                local head = grid.children[1].children[1].tex
-                if firstPath and head and head.path == firstPath then break end
-                firstPath = firstPath or (head and head.path)
-                for _, b in ipairs(grid.children) do
-                    local tex = b.children[1].tex
-                    if b.vis ~= 1 and tex then out[tex.path] = (out[tex.path] or 0) + 1 order[#order + 1] = tex.path end
-                end
-                nav.children[2].pressed, nav.children[2].hovered = true, true tick() nav.children[2].pressed = false tick()
-            end
-            tab.hovered = false
-        end
-    end
-    return out, order, nav
-end
-local function closePicker(nav) nav.children[3].pressed, nav.children[3].hovered = true, true tick() nav.children[3].pressed = false tick() end
-local chosenGone = chosen
-local chosenId
-for id, icon in pairs(ItemIconsData) do if icon == chosenGone then chosenId = id end end
-comp.PlayerInventory = BagArr(chosenGone)
-local printed = {}
-local realPrint = print
-print = function(...)
-    local line = table.concat({ ... }, " ")
-    if line:find("^%[LoadoutWheel%]") then printed[#printed + 1] = line else realPrint(...) end
-end
-openPickerFor(1)
-local border2
-for _, c in ipairs(w.WidgetTree.RootWidget.children) do if c.__cls == "Border" then border2 = c end end
-check(border2 and border2.vis == 0, "picker opens for the Mage loadout")
-local seen, order, nav2 = pickerPaths(border2)
-local meleeIcons = { [ItemIconsData.Weapon_Fist_Leather] = true, [ItemIconsData.Weapon_Dagger_Wooden] = true }
-local unexpected, count = 0, 0
-for path, n in pairs(seen) do
-    count = count + 1
-    if not (bagIcons[path] or meleeIcons[path]) then unexpected = unexpected + 1 end
-    if n > 1 then unexpected = unexpected + 1 end
-end
-check(unexpected == 0, "bag mode offers only bag and loadout icons, each once (" .. unexpected .. " unexpected)")
-check(count >= 49, "every bag icon is offered (" .. count .. ")")
-check(not seen[chosenGone], "an icon that is not in the bag is not offered for a loadout that does not use it")
-closePicker(nav2)
-check(not shown(w), "picker closed")
-
--- The current choice stays offered, first, even though its item left the bag.
-openPickerFor(0)
-local borderCur
-for _, c in ipairs(w.WidgetTree.RootWidget.children) do if c.__cls == "Border" then borderCur = c end end
-local gridCur = find(borderCur, "UniformGridPanel")
-check(gridCur.children[1].children[1].tex and gridCur.children[1].children[1].tex.path == chosen, "the current icon is shown first")
-local _, _, navCur = pickerPaths(borderCur)
-closePicker(navCur)
-
--- An unreadable bag falls back to the loadouts' icons and logs once, never to every icon.
-comp.PlayerInventory = nil
-openPickerFor(1)
-local seenLo, _, navLo = pickerPaths(borderCur)
-local loCount = 0
-for path in pairs(seenLo) do loCount = loCount + 1 if not meleeIcons[path] then loCount = loCount + 1000 end end
-check(loCount == 2, "an unreadable bag leaves the loadouts' icons (" .. loCount .. ")")
-closePicker(navLo)
-openPickerFor(1)
-local _, _, navLo2 = pickerPaths(borderCur)
-closePicker(navLo2)
-print = realPrint
-local warns = 0
-for _, l in ipairs(printed) do if l:find("could not read the bag", 1, true) then warns = warns + 1 end end
-check(warns == 1, "the unreadable bag is logged once (" .. warns .. ")")
+border = openFromWheel(1)
+check(border and border.vis == 0, "picker opens for the Mage loadout")
+local seen, count = pathsOnAllPages(border)
+local want = expectedIcons(bagIcons)
+want[chosen] = nil
+-- Archer is active by now and holds nothing, so the Melee items count only when the bag has them too.
+want[fistIcon], want[daggerIcon] = bagIcons[fistIcon], bagIcons[daggerIcon]
+local unexpected = 0
+for path, n in pairs(seen) do if not want[path] or n > 1 then unexpected = unexpected + 1 end end
+for path in pairs(want) do if not seen[path] then unexpected = unexpected + 1 end end
+check(unexpected == 0 and count == sizeOf(want), "the picker offers each icon of the bag once and nothing else (" .. unexpected .. ")")
+check(not seen[chosen], "an icon of an item that is not in the bag is not offered")
+click(uiButton(border, "Cancel"))
 comp.PlayerInventory = BagArr()
 
 -- Loadout slot keys: Shift plus a number switches loadouts ----------------------------------------------------
@@ -625,6 +756,85 @@ do
     pc.PlayerInput.ActionMappings = Arr(mappings)
 end
 
+
+-- A deleted loadout: its slot key does nothing, and warns once with the key's name
+do
+    local before = #changed
+    local function chord(keysDown)
+        for _, k in ipairs(keysDown) do down[k] = true end
+        tick(2)
+        for _, k in ipairs(keysDown) do down[k] = false end
+        tick(2)
+    end
+    later(20)
+    loadoutNames = { "Melee", "Mage" }
+    comp.NewLoadouts = LoadoutsArr()
+    later(20)
+    LASTMSG = nil
+    chord({ "LeftShift", "Three" })
+    check(#changed == before and LASTMSG and LASTMSG:find("Shift+3", 1, true) and LASTMSG:find("deleted", 1, true),
+        "the key of a deleted loadout does nothing and warns with its name (" .. tostring(LASTMSG) .. ")")
+    LASTMSG = nil
+    chord({ "LeftShift", "Three" })
+    check(LASTMSG == nil, "the warning shows once")
+    chord({ "LeftShift", "Nine" })
+    check(LASTMSG == nil and #changed == before, "a key that never had a loadout stays silent")
+    check(savedFile():find("#loadouts\tTester\t2", 1, true) ~= nil, "the loadout count last seen is saved")
+    loadoutNames = { "Melee", "Mage", "Archer" }
+    comp.NewLoadouts = LoadoutsArr()
+    later(20)
+    comp.CurrentLoadout = 0
+    chord({ "LeftShift", "Three" })
+    check(#changed == before + 1 and LASTMSG == nil, "the key works again when a loadout is back at its position")
+    comp.CurrentLoadout = 0
+end
+
+-- A middle loadout is deleted: the keys that now point elsewhere warn once and do not switch
+do
+    local function chord(keysDown)
+        for _, k in ipairs(keysDown) do down[k] = true end
+        tick(2)
+        for _, k in ipairs(keysDown) do down[k] = false end
+        tick(2)
+    end
+    local function setNames(list) loadoutNames = list comp.NewLoadouts = LoadoutsArr() later(20) end
+    setNames({ "Melee", "Mage", "Archer" })
+    comp.CurrentLoadout = 0
+    chord({ "LeftShift", "Two" }) chord({ "LeftShift", "Three" })
+    local before = #changed
+    setNames({ "Melee", "Archer" })
+    LASTMSG = nil
+    comp.CurrentLoadout = 0
+    chord({ "LeftShift", "Two" })
+    check(#changed == before and LASTMSG == "Hotkey Shift+2 now opens Archer. Mage was deleted. Press again to switch.",
+        "a key that now points at another loadout warns and does not switch (" .. tostring(LASTMSG) .. ")")
+    LASTMSG = nil
+    chord({ "LeftShift", "Two" })
+    check(#changed == before + 1 and changed[#changed] == 1 and LASTMSG == nil, "the next press switches to the new loadout, silently")
+    check(savedFile():find("#slotname\tTester\t2\tArcher\n", 1, true) ~= nil, "the new name is saved for the slot")
+    chord({ "LeftShift", "Three" })
+    check(LASTMSG and LASTMSG:find("its loadout was deleted", 1, true), "a key past the end keeps its deleted-loadout warning")
+    -- a rename keeps the count, so the key switches without a message
+    comp.CurrentLoadout = 0
+    setNames({ "Melee", "Archer II" })
+    LASTMSG = nil
+    chord({ "LeftShift", "Two" })
+    check(#changed == before + 2 and LASTMSG == nil, "a renamed loadout is switched to silently")
+    check(savedFile():find("#slotname\tTester\t2\tArcher II\n", 1, true) ~= nil, "the renamed name is saved")
+    -- the deleted name still exists on another key: say it moved
+    setNames({ "Melee", "Mage", "Archer" })
+    comp.CurrentLoadout = 2
+    chord({ "LeftShift", "One" }) chord({ "LeftShift", "Two" }) chord({ "LeftShift", "Three" })
+    before = #changed
+    setNames({ "Mage", "Archer" })
+    LASTMSG = nil
+    chord({ "LeftShift", "Two" })
+    check(LASTMSG == "Hotkey Shift+2 now opens Archer. Mage moved to another key. Press again to switch.",
+        "a name that moved to another key is not called deleted (" .. tostring(LASTMSG) .. ")")
+    comp.CurrentLoadout = 0
+    setNames({ "Melee", "Mage", "Archer" })
+end
+
 -- UI scale: the wheel follows the viewport scale, so hover and centering use slate units
 viewport.scale = 2
 mouseSet = {}
@@ -673,22 +883,41 @@ check(w2 ~= w and shown(w2), "wheel opens again after the reload")
 check(slotTex(w2, 1) and slotTex(w2, 1).path == chosen, "saved icon choice loaded after reload")
 down.V = false tick()
 
--- PickerSource = "all" keeps the old behavior.
+-- Key conflicts: a default key another action uses is left unbound, with one warning
 do
-    local cf = io.open(MOD .. "/Scripts/config.lua") local txt = cf:read("*a") cf:close()
-    txt = txt:gsub('PickerSource = "bag"', 'PickerSource = "all"')
-    cf = io.open(MOD .. "/Scripts/config.lua", "w") cf:write(txt) cf:close()
+    local wanted = { { "LoadoutWheel", "G" }, { "LoadoutIconPicker", "B" }, { "LoadoutSlot1", "One" }, { "LoadoutSlot2", "Two" } }
     for h in pairs(loops) do loops[h] = nil end
-    check(pcall(dofile, MOD .. "/Scripts/main.lua"), "reload with PickerSource all")
-    tick(2)
-    openPickerFor(1, "V")
-    local wa = wheelObj()
-    local ba
-    for _, c in ipairs(wa.WidgetTree.RootWidget.children) do if c.__cls == "Border" then ba = c end end
-    local all, _, navAll = pickerPaths(ba)
-    local n = 0 for _ in pairs(all) do n = n + 1 end
-    check(n > 300, "PickerSource all offers every icon (" .. n .. ")")
-    closePicker(navAll)
+    local cf = io.open(MOD .. "/Scripts/config.user.lua", "w")
+    cf:write("return { SlotBindByDefault = true }\n")
+    cf:close()
+    inputSettings.ActionMappings = Arr({
+        { ActionName = Str("Zoom"), bShift = false, bCtrl = false, bAlt = false, Key = { KeyName = Str("G") } },
+        { ActionName = Str("Dodge"), bShift = true, bCtrl = false, bAlt = false, Key = { KeyName = Str("Two") } },
+    })
+    inputSettings.added = {}
+    SHARED["SNMAS.keys.warned"], SHARED["SNMAS.keys.nextWarn"], SHARED["SNMAS.keys.claims"] = nil, nil, nil
+    package.loaded.SNMASCommon = nil
+    local msgs = {}
+    local realDelay, realTime = ExecuteInGameThreadWithDelay, os.time
+    function ExecuteInGameThreadWithDelay(_, fn) fn() end
+    local ok3, err3 = pcall(dofile, MOD .. "/Scripts/main.lua")
+    check(ok3, "mod loads with the slot keys bound by default " .. tostring(err3 or ""))
+    tick()
+    os.time = function() return realTime() + 1000 end
+    for _ = 1, 4 do LASTMSG = nil tick(50) if LASTMSG then msgs[#msgs + 1] = LASTMSG end end
+    os.time = realTime
+    ExecuteInGameThreadWithDelay = realDelay
+    local added = table.concat(inputSettings.added, ",")
+    check(not added:find("LoadoutWheel=G", 1, true), "the wheel key is not bound when the game uses G (" .. added .. ")")
+    check(added:find("LoadoutIconPicker=B", 1, true) and added:find("LoadoutSlot1=One", 1, true), "free default keys are still bound")
+    check(not added:find("LoadoutSlot2=Two", 1, true), "Shift+2 is not bound when the game's Dodge uses it")
+    check(#msgs == 2 and msgs[1] == "Warning: Loadout Wheel is unbound. Bind it in Esc > Options > Input"
+        and msgs[2] == "Warning: Loadout 2 is unbound. Bind it in Esc > Options > Input",
+        "each unbound key shows one warning (" .. table.concat(msgs, " | ") .. ")")
+    down.G = true tick()
+    check(not shown(wheelObj()), "an unbound wheel key does not open the wheel")
+    down.G = false tick()
+    local cu = os.remove(MOD .. "/Scripts/config.user.lua")
 end
 
 sh("rm -rf " .. tmp)

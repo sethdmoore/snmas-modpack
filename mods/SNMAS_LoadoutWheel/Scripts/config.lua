@@ -43,13 +43,14 @@ return {
     PanelPollMs = 33,
     PanelRefreshSeconds = 0.5,
 
-    -- Icon picker grid.
+    -- Icon picker. The grid holds only the icons of items in the bag, packed from the first cell, one page at a time.
     PickerColumns = 8,
     PickerRows = 5,
     PickerIconSize = 64,
-    -- "bag" offers only the icons of items in the bag, in the loadouts and the loadout's current icon, so no unseen item
-    -- shows. "all" offers every icon in the game's icon folder, which can show spoilers.
-    PickerSource = "bag",
+    PickerHandIconSize = 40,
+    -- How often the open picker reads the bag again, to follow items moved, dropped, sold or equipped.
+    PickerRefreshSeconds = 0.5,
+    HandNote = { "A hand icon follows your equipment", "and updates when it changes." },
 
     -- Icon shown for a loadout with no icon chosen yet, cycled by loadout position.
     DefaultIcons = {

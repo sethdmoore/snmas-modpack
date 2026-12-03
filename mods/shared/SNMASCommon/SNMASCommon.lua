@@ -28,6 +28,7 @@ function C.Init(name)
     -- Optional Scripts/config.user.lua returns a table of settings that replace config.lua's, and survives updates.
     local uok, user = pcall(dofile, root .. "/Scripts/config.user.lua")
     if uok and type(user) == "table" then for k, v in pairs(user) do config[k] = v end end
+    C.config = config
     local ok, names = pcall(dofile, root .. "/Scripts/names.lua")
     if config.ShowMessages ~= nil then messages.enabled = config.ShowMessages end
     if config.MessageSeconds then messages.seconds = config.MessageSeconds end
@@ -231,5 +232,7 @@ function C.ShowMessage(text, color)
     if not messages.enabled then return end
     Show(text, color, 1)
 end
+
+C.Keys = dofile(here .. "/Keys.lua")(C)
 
 return C

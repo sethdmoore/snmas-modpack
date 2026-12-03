@@ -135,6 +135,7 @@ other "SNMAS_ModManager mock" tests/mock_modmanager.lua
 other "SNMAS_TestDriver mock" tests/mock_testdriver.lua
 other "SNMAS_TestDriver levelwatch mock" tests/mock_levelwatch.lua
 other "SNMAS_Benchmark mock" tests/mock_benchmark.lua
+other "SNMASCommon key binding mock" tests/mock_keybinds.lua
 other "SNMAS_QuestTracker mock" tests/mock_questtracker.lua mods/SNMAS_QuestTracker/Scripts/main.lua
 
 exit $fail

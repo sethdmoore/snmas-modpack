@@ -3,22 +3,14 @@
 -- grid of icons for the hovered loadout. Icon choices are saved in loadout-icons.txt, never in the game save.
 -- Design and the game's loadout functions: docs/loadout-wheel.md in the repository.
 
-local UEHelpers = require("UEHelpers")
 local C = require("SNMASCommon")
-
-local function ModRoot()
-    local src = debug.getinfo(1, "S").source:gsub("^@", "")
-    return src:match("^(.*)[/\\]Scripts[/\\][^/\\]+$") or "."
-end
-local ROOT = ModRoot()
-local Config = dofile(ROOT .. "/Scripts/config.lua")
-local N = dofile(ROOT .. "/Scripts/names.lua")
+local ROOT, Config, N = C.Init("LoadoutWheel")
+local UEHelpers = C.UEHelpers
 local Icons = dofile(ROOT .. "/Scripts/icons.lua")
 local ItemIcons = dofile(ROOT .. "/Scripts/itemicons.lua")
 local SAVE_FILE = ROOT .. "/loadout-icons.txt"
 
-local function log(fmt, ...) print(string.format("[LoadoutWheel] " .. fmt .. "\n", ...)) end
-local function try(f, ...) local ok, v = pcall(f, ...) if ok then return v end return nil end
+local log, try = C.log, C.try
 local function Valid(o) return o ~= nil and try(function() return o:IsValid() end) == true end
 local function Addr(o) return try(function() return o:GetAddress() end) end
 local function Name(o) return try(function() return o:GetFName():ToString() end) or "?" end
@@ -26,9 +18,15 @@ local function Name(o) return try(function() return o:GetFName():ToString() end)
 -- ESlateVisibility
 local VISIBLE, COLLAPSED, SELF_HIT_TEST_INVISIBLE = 0, 1, 4
 
--- Icon choices: one "character<TAB>loadout<TAB>texture path" per line.
--- The Edit loadout icons toggle is one extra line, "#editicons<TAB>0 or 1".
+-- Icon choices: one "character<TAB>loadout<TAB>value" per line. The value is a texture path, or "hand:left" or
+-- "hand:right" for an icon that follows that hand's item. A loadout with no line follows the left hand.
+-- The Edit loadout icons toggle is one extra line, "#editicons<TAB>0 or 1". "#loadouts<TAB>character<TAB>count" is
+-- the loadout count last seen, which tells a deleted loadout from one that never existed.
+-- "#slotname<TAB>character<TAB>slot<TAB>name" is the loadout name that slot's hotkey last pointed to.
+local HAND_LEFT, HAND_RIGHT = "hand:left", "hand:right"
 local choices = {}
+local knownCount = {}
+local slotNames = {}
 local editIcons = Config.EditIconsDefault
 local function LoadChoices()
     local f = io.open(SAVE_FILE, "r")
@@ -36,7 +34,14 @@ local function LoadChoices()
     for line in f:lines() do
         local flag = line:match("^#editicons\t([01])$")
         if flag then editIcons = flag == "1" end
-        local who, loadout, path = line:match("^([^\t]*)\t([^\t]*)\t([^\t]+)$")
+        local seenWho, seenCount = line:match("^#loadouts\t([^\t]*)\t(%d+)$")
+        if seenWho then knownCount[seenWho] = tonumber(seenCount) end
+        local nWho, nSlot, nName = line:match("^#slotname\t([^\t]*)\t(%d+)\t(.+)$")
+        if nWho then
+            slotNames[nWho] = slotNames[nWho] or {}
+            slotNames[nWho][tonumber(nSlot)] = nName
+        end
+        local who, loadout, path = line:match("^([^\t#][^\t]*)\t([^\t]*)\t([^\t]+)$")
         if who then choices[who .. "\t" .. loadout] = path end
     end
     f:close()
@@ -48,6 +53,18 @@ local function SaveChoices()
     for k in pairs(choices) do keys[#keys + 1] = k end
     table.sort(keys)
     f:write("#editicons\t", editIcons and "1" or "0", "\n")
+    local who = {}
+    for k in pairs(knownCount) do who[#who + 1] = k end
+    table.sort(who)
+    for _, k in ipairs(who) do f:write("#loadouts\t", k, "\t", knownCount[k], "\n") end
+    local named = {}
+    for k in pairs(slotNames) do named[#named + 1] = k end
+    table.sort(named)
+    for _, k in ipairs(named) do
+        for i = 1, 9 do
+            if slotNames[k][i] then f:write("#slotname\t", k, "\t", i, "\t", slotNames[k][i], "\n") end
+        end
+    end
     for _, k in ipairs(keys) do f:write(k, "\t", choices[k], "\n") end
     f:close()
 end
@@ -61,9 +78,22 @@ local function CharacterKey()
     return "default"
 end
 
--- Icon sources in order: the player's choice, the loadout's left-hand item, then a default cycled by position.
-local function IconCandidates(index, loadoutName, left)
-    return { choices[CharacterKey() .. "\t" .. loadoutName], left, Config.DefaultIcons[(index - 1) % #Config.DefaultIcons + 1] }
+-- The icon of the item in one hand of the loadout at the 1-based index. The active loadout uses what is equipped now.
+local function HandIcon(lo, index, side)
+    local hands = lo.current == index - 1 and lo.now or lo.hands[index]
+    local id = hands and hands[side]
+    return id and ItemIcons[id] or nil
+end
+
+-- Icon sources in order, the last being a default cycled by position. A fixed choice falls back to the left hand.
+local function Candidates(choice, index, lo)
+    local default = Config.DefaultIcons[(index - 1) % #Config.DefaultIcons + 1]
+    if choice == HAND_RIGHT then return { HandIcon(lo, index, "right"), nil, default } end
+    if choice and choice ~= HAND_LEFT then return { choice, HandIcon(lo, index, "left"), default } end
+    return { HandIcon(lo, index, "left"), nil, default }
+end
+local function IconCandidates(index, lo)
+    return Candidates(choices[CharacterKey() .. "\t" .. tostring(lo.names[index])], index, lo)
 end
 
 local textures, missing = {}, {}
@@ -106,25 +136,8 @@ local function SetFirstTexture(img, candidates, wantSize)
     return nil
 end
 
--- On-screen status through the game's own message widget, as in the other SNMAS mods.
-local msgWidget = nil
-local function ShowMessage(text)
-    log("%s", text)
-    if not Config.ShowMessages then return end
-    pcall(function()
-        local cls = StaticFindObject("/Game/UI/UI/Player/OnScreenErrorMsg.OnScreenErrorMsg_C")
-        if not Valid(cls) then
-            LoadAsset("/Game/UI/UI/Player/OnScreenErrorMsg")
-            cls = StaticFindObject("/Game/UI/UI/Player/OnScreenErrorMsg.OnScreenErrorMsg_C")
-        end
-        if not Valid(msgWidget) then
-            local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
-            msgWidget = wbl:Create(UEHelpers.GetWorld(), cls, UEHelpers.GetPlayerController())
-            msgWidget:AddToViewport(1000)
-        end
-        msgWidget:SetErrorMessage(text, { R = 0.6, G = 0.8, B = 1.0, A = 1.0 }, Config.MessageSeconds)
-    end)
-end
+-- The top notification bar, through the shared helper.
+local function ShowMessage(text, color) C.ShowMessage(text, color or C.Colors.Blue) end
 
 -- Loadouts --------------------------------------------------------------------------------------------------
 
@@ -168,26 +181,6 @@ end
 
 local function Field(struct, entry) return try(function() return struct[FieldName(entry)] end) end
 
--- The icon path of the item in the loadout's left hand, or nil when that hand is empty.
-local function LeftHandIcon(items)
-    local found
-    pcall(function()
-        items:ForEach(function(_, e)
-            if found then return end
-            local it = e:get()
-            local slot = Field(it, N.ItemSlotField)
-            local isLeft = false
-            pcall(function()
-                slot.GameplayTags:ForEach(function(_, t)
-                    if Str(t:get().TagName) == N.LeftHandTag.name then isLeft = true end
-                end)
-            end)
-            if isLeft then found = ItemIcons[Str(Field(it, N.ItemIdField)) or ""] end
-        end)
-    end)
-    return found
-end
-
 local function PlayerComponent()
     local pc = UEHelpers.GetPlayerController()
     if not Valid(pc) then return nil end
@@ -199,27 +192,57 @@ local function PlayerComponent()
     return nil
 end
 
--- Adds the icon path of every item in an array of ST_PlayerInventoryItem to the set. Returns how many item ids it read.
-local function CollectItemIcons(items, set)
-    local read = 0
+-- Reads an array of ST_PlayerInventoryItem once. Returns { icons = set of icon paths, read = item ids read,
+-- tagged = items that sit in an equipment slot, left = id, right = id }. It copies strings out of the array inside the
+-- callback and keeps no reference to an element, so a changed or emptied inventory cannot leave a stale one behind.
+local function ScanItems(items)
+    local acc = { icons = {}, read = 0, tagged = 0 }
     pcall(function()
         items:ForEach(function(_, e)
-            local id = Str(Field(e:get(), N.ItemIdField))
-            if id and id ~= "" and id ~= "None" then
-                read = read + 1
-                local icon = ItemIcons[id]
-                if icon then set[icon] = true end
-            end
+            local it = e:get()
+            local id = Str(Field(it, N.ItemIdField))
+            if not id or id == "" or id == "None" then return end
+            acc.read = acc.read + 1
+            local icon = ItemIcons[id]
+            if icon then acc.icons[icon] = true end
+            local slot = Field(it, N.ItemSlotField)
+            local any, side = false, nil
+            pcall(function()
+                slot.GameplayTags:ForEach(function(_, t)
+                    any = true
+                    local tag = Str(t:get().TagName)
+                    if tag == N.LeftHandTag.name then side = "left" end
+                    if tag == N.RightHandTag.name then side = "right" end
+                end)
+            end)
+            if any then acc.tagged = acc.tagged + 1 end
+            if side and not acc[side] then acc[side] = id end
         end)
     end)
-    return read
+    return acc
 end
 
--- Returns { count, names = {...}, left = { icon path of each loadout's left-hand item }, current = 0-based index or nil,
--- icons = set of the icon paths of every item in every loadout }.
-local function ReadLoadouts(comp)
+-- The bag, read from the player component now. Returns nil when it cannot be read. sig changes with the items and the
+-- equipped hands, so a caller can tell that the list it built is out of date.
+local function BagInfo(comp)
+    local arr = Valid(comp) and try(function() return comp[N.InventoryProperty.name] end)
+    if not arr then return nil end
+    local acc = ScanItems(arr)
+    if acc.read == 0 then return nil end
+    local list = {}
+    for p in pairs(acc.icons) do list[#list + 1] = p end
+    table.sort(list)
+    acc.sig = acc.read .. "|" .. table.concat(list, ",") .. "|" .. tostring(acc.left) .. "|" .. tostring(acc.right)
+    return acc
+end
+
+-- Returns { count, names, hands = { { left = id, right = id } per loadout }, iconsOf = { icon set per loadout },
+-- current = 0-based index or nil, now = the hands equipped now, bag = BagInfo or nil }.
+-- The bag is scanned only when withBag is set. It says what is equipped now when it carries slot tags, and the
+-- active loadout's stored hands stand in when it does not.
+local function ReadLoadouts(comp, withBag)
     local count = try(function() return comp[N.GetLoadoutCount.name](comp) end) or 0
-    local names, left, icons = {}, {}, {}
+    local names, hands, iconsOf = {}, {}, {}
     local arr = try(function() return comp[N.LoadoutsProperty.name] end)
     if arr then
         pcall(function()
@@ -227,8 +250,8 @@ local function ReadLoadouts(comp)
                 local s = elem:get()
                 names[i] = Str(Field(s, N.LoadoutNameField))
                 local items = Field(s, N.LoadoutItemsField)
-                left[i] = items and LeftHandIcon(items) or nil
-                if items then CollectItemIcons(items, icons) end
+                local acc = items and ScanItems(items) or { icons = {} }
+                hands[i], iconsOf[i] = { left = acc.left, right = acc.right }, acc.icons
             end)
         end)
     end
@@ -242,7 +265,11 @@ local function ReadLoadouts(comp)
         if type(v) == "table" or type(v) == "userdata" then v = try(function() return v:get() end) end
         current = tonumber(v)
     end
-    return { count = count, names = names, left = left, current = current, icons = icons }
+    local lo = { count = count, names = names, hands = hands, iconsOf = iconsOf, current = current, now = {} }
+    if withBag then lo.bag = BagInfo(comp) end
+    local stored = current and hands[current + 1] or {}
+    lo.now = lo.bag and lo.bag.tagged > 0 and { left = lo.bag.left, right = lo.bag.right } or stored
+    return lo
 end
 
 -- Key bindings ----------------------------------------------------------------------------------------------
@@ -256,24 +283,46 @@ local function DefaultSlots()
     return t
 end
 local keys = { wheel = { Config.WheelDefaultKey }, picker = { Config.PickerDefaultKey }, slots = DefaultSlots() }
+local KEY_MOD = "SNMAS_LoadoutWheel"
 local keysReadAt = -math.huge
+
+-- Claim only checks for conflicts and warns. A default key is bound here only when it is free, and the action names
+-- stay the same so the bindings players saved keep working.
+local function ClaimDefault(id, action, label, chord)
+    return C.Keys.Claim({ mod = KEY_MOD, id = id, action = action, label = label, default = chord, external = true,
+        configName = "WheelDefaultKey", onPress = function() end })
+end
 
 local function RegisterActions()
     local settings = StaticFindObject("/Script/Engine.Default__InputSettings")
     if not Valid(settings) then log("InputSettings not found") return end
-    for _, a in ipairs({ { Config.WheelAction, Config.WheelDefaultKey }, { Config.PickerAction, Config.PickerDefaultKey } }) do
-        local ok, err = pcall(function()
-            settings:AddActionMapping({ ActionName = FName(a[1]), bShift = false, bCtrl = false, bAlt = false, bCmd = false,
-                Key = { KeyName = FName(a[2]) } }, true)
-        end)
-        log("action %s default %s %s", a[1], a[2], ok and "registered" or ("failed: " .. tostring(err)))
+    local wanted = { { Config.WheelAction, Config.WheelLabel, "Wheel", Config.WheelDefaultKey, "wheel" },
+        { Config.PickerAction, Config.PickerLabel, "Picker", Config.PickerDefaultKey, "picker" } }
+    for _, a in ipairs(wanted) do
+        local claim = ClaimDefault(a[3], a[1], a[2], a[4])
+        if claim.status == "bound" then
+            local ok, err = pcall(function()
+                settings:AddActionMapping({ ActionName = FName(a[1]), bShift = false, bCtrl = false, bAlt = false, bCmd = false,
+                    Key = { KeyName = FName(a[4]) } }, true)
+            end)
+            log("action %s default %s %s", a[1], a[4], ok and "registered" or ("failed: " .. tostring(err)))
+        else
+            keys[a[5]] = {}
+            log("action %s default %s not bound, in use", a[1], a[4])
+        end
     end
     for i, k in ipairs(Config.SlotBindByDefault and Config.SlotKeys or {}) do
-        local ok, err = pcall(function()
-            settings:AddActionMapping({ ActionName = FName(Config.SlotAction .. i), bShift = Config.SlotDefaultShift == true,
-                bCtrl = false, bAlt = false, bCmd = false, Key = { KeyName = FName(k) } }, true)
-        end)
-        if not ok then log("action %s%d failed: %s", Config.SlotAction, i, tostring(err)) end
+        local shift = Config.SlotDefaultShift == true
+        local claim = ClaimDefault("Slot" .. i, Config.SlotAction .. i, Config.SlotLabel .. i, (shift and "Shift+" or "") .. k)
+        if claim.status == "bound" then
+            local ok, err = pcall(function()
+                settings:AddActionMapping({ ActionName = FName(Config.SlotAction .. i), bShift = shift,
+                    bCtrl = false, bAlt = false, bCmd = false, Key = { KeyName = FName(k) } }, true)
+            end)
+            if not ok then log("action %s%d failed: %s", Config.SlotAction, i, tostring(err)) end
+        else
+            keys.slots[i] = {}
+        end
     end
 end
 
@@ -532,7 +581,7 @@ local function PaintIcons()
     for i, s in ipairs(wheel.slots) do
         pcall(function() s.widget[N.SlotIconClear.name](s.widget) end)
         pcall(function() s.widget:SetInputLabel(FName(tostring(i))) end)
-        if SetFirstTexture(s.image, IconCandidates(i, lo.names[i], lo.left[i]), Config.WheelIconSize) then
+        if SetFirstTexture(s.image, IconCandidates(i, lo), Config.WheelIconSize) then
             RevealChain(s.image, s.widget)
             filled = filled + 1
         end
@@ -594,6 +643,22 @@ local function SetWheelParts(show)
     end
 end
 
+-- Visits w's descendants, entering nested user widgets through their WidgetTree.
+local function FindChild(w, pred, depth)
+    if depth > 14 or not Valid(w) then return nil end
+    if depth > 0 and pred(w) then return w end
+    local tree = try(function() return w.WidgetTree end)
+    local inner = Valid(tree) and try(function() return tree.RootWidget end)
+    if Valid(inner) then return FindChild(inner, pred, depth + 1) end
+    local n = try(function() return w:GetChildrenCount() end) or 0
+    for i = 0, n - 1 do
+        local found = FindChild(try(function() return w:GetChildAt(i) end), pred, depth + 1)
+        if found then return found end
+    end
+    return nil
+end
+
+
 local ClosePicker -- defined with the picker below
 
 local function OpenWheel()
@@ -602,7 +667,7 @@ local function OpenWheel()
     if try(function() return pc.bShowMouseCursor end) then return end
     local comp = PlayerComponent()
     if not comp then log("no player component yet") return end
-    local lo = ReadLoadouts(comp)
+    local lo = ReadLoadouts(comp, true)
     if lo.count < 2 then ShowMessage(lo.count == 0 and "No loadouts yet" or "Only one loadout") return end
     if not EnsureWheel() then return end
     wheel.loadouts, wheel.hoverIdx, wheel.hovered = lo, nil, nil
@@ -634,6 +699,9 @@ local function CloseWheel(select)
     if idx == lo.current then return end
     local comp = PlayerComponent()
     if not comp then return end
+    -- The list was read when the wheel opened. Switch only if that loadout is still at that position.
+    local now = ReadLoadouts(comp)
+    if idx >= now.count or now.names[idx + 1] ~= lo.names[idx + 1] then log("loadouts changed, no switch") return end
     local ok, err = pcall(function() comp[N.ChangeLoadout.name](comp, idx) end)
     log("switch to loadout %d (%s): %s", idx, lo.names[idx + 1] or "?", ok and "ok" or tostring(err))
 end
@@ -641,124 +709,212 @@ end
 local ClosePanelPicker, RefreshPanelIcon -- defined with the inventory panel below
 
 -- Icon picker -----------------------------------------------------------------------------------------------
+-- A grid of the icons of items in the player's bag, a side panel with what each hand holds, and a bottom row with OK,
+-- the two hand buttons and Cancel. The buttons are the game's UI_Button_C where it can be made. Clicks are polled,
+-- never bound with OnClicked:Add, which crashed the game.
+-- The picker keeps icon paths, a loadout name and widgets, never an inventory item. Every widget is checked with Valid
+-- before use, and the list is read again from the bag every PickerRefreshSeconds while it is open.
 
-local picker = { root = nil, open = false, loadout = nil, category = 1, page = 1, buttons = {}, tabs = {}, cats = {},
-                 prev = nil, next = nil, close = nil, title = nil, pressed = {} }
+local picker = { root = nil, open = false, loadoutName = nil, lo = nil, index = nil, page = 1, list = {}, buttons = {},
+                 pending = nil, sig = nil, refreshedAt = -math.huge, pressed = {} }
+
+local NORMAL_COLOR = { R = 0.12, G = 0.1, B = 0.08, A = 0.9 }
+local SELECTED_COLOR = { R = 0.6, G = 0.45, B = 0.15, A = 1 }
 
 local function MakeButton(outer, child)
     local b = NewWidget("Button", outer)
     if not b then return nil end
     if child then pcall(function() b:SetContent(child) end) end
-    pcall(function() b:SetBackgroundColor({ R = 0.12, G = 0.1, B = 0.08, A = 0.9 }) end)
+    pcall(function() b:SetBackgroundColor(NORMAL_COLOR) end)
     return b
 end
 
--- The icons the picker offers, grouped as in icons.lua, plus an "Other" group for items that icons.lua lacks.
+local function SetGameButtonLabel(b, text)
+    if not Valid(b) then return end
+    pcall(function() b[N.GameButtonText.name] = FText(text) end)
+    local tb = FindChild(b, function(x) return Name(x) == N.GameButtonTextBlock.name end, 0)
+    if Valid(tb) then pcall(function() tb:SetText(FText(text)) end) end
+end
+
+-- A live UI_Button_C other than the ones this mod made, whose style and font the new buttons copy.
+local function SampleButton(except)
+    for _, b in ipairs(FindAllOf(N.GameButtonClass.name:match("[^.]+$")) or {}) do
+        local full = try(function() return b:GetFullName() end) or ""
+        if Valid(b) and Addr(b) ~= Addr(except) and full:find("/Engine/Transient", 1, true) and not full:find("Default__", 1, true)
+            and try(function() return b[N.GameButtonStyle.name] end) ~= nil then
+            return b
+        end
+    end
+    return nil
+end
+
+-- A UI_Button_C with the label, or a plain Button holding a text block when the game's class is not available.
+local function NewGameButton(label)
+    local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+    local cls = StaticFindObject(N.GameButtonClass.name)
+    if not Valid(cls) then
+        pcall(LoadAsset, N.GameButtonClass.asset)
+        cls = StaticFindObject(N.GameButtonClass.name)
+    end
+    local b = Valid(cls) and Valid(wbl) and try(function() return wbl:Create(UEHelpers.GetWorld(), cls, UEHelpers.GetPlayerController()) end)
+    if not Valid(b) then return MakeButton(wheel.widget, MakeText(wheel.widget, label, 18)) end
+    local src = SampleButton(b)
+    for _, field in ipairs({ N.GameButtonStyle.name, N.GameButtonFont.name }) do
+        local v = src and try(function() return src[field] end)
+        if v ~= nil and v ~= false then pcall(function() b[field] = v end) end
+    end
+    SetGameButtonLabel(b, label)
+    -- PreConstruct copies the ButtonText variable over the text when the button is first drawn.
+    ExecuteInGameThreadAfterFrames(5, function() SetGameButtonLabel(b, label) end)
+    return b
+end
+
+-- The Button inside a UI_Button_C, or the widget itself for a plain Button.
+local function InnerButton(b)
+    local inner = try(function() return b[N.GameButtonInner.name] end)
+    return Valid(inner) and inner or b
+end
+
+local function SetText(tb, text)
+    if Valid(tb) then pcall(function() tb:SetText(FText(text)) end) end
+end
+
 local OTHER = #Icons + 1
 local iconCategory = {}
 for ci, cat in ipairs(Icons) do for _, path in ipairs(cat.icons) do iconCategory[path] = ci end end
 local bagWarned = false
 
--- The icon paths of the items in the player's bag, or nil when the bag cannot be read.
-local function BagIcons()
-    local comp = PlayerComponent()
-    if not Valid(comp) then return nil end
-    local arr = try(function() return comp[N.InventoryProperty.name] end)
-    if not arr then return nil end
+local function ItemName(id) return (id:gsub("^%a+_", ""):gsub("_", " ")) end
+
+-- The icons on offer, packed: the bag's items now, the hands' items, and the stored items of the active loadout only
+-- when the bag cannot say what is equipped. An icon whose texture does not load is left out here, so the grid has no
+-- gap. Nothing from the full icon folder is offered, so no unseen item shows.
+local function RebuildList(lo)
     local set = {}
-    local read = CollectItemIcons(arr, set)
-    if read == 0 then return nil end
-    log("bag read: %d items", read)
-    return set
+    if lo.bag then
+        for path in pairs(lo.bag.icons) do set[path] = true end
+    elseif not bagWarned then
+        bagWarned = true
+        log("could not read the bag (%s), the picker shows only the icons of the active loadout", N.InventoryProperty.name)
+    end
+    for _, side in ipairs({ "left", "right" }) do
+        local id = lo.now[side]
+        if id and ItemIcons[id] then set[ItemIcons[id]] = true end
+    end
+    if not (lo.bag and lo.bag.tagged > 0) and lo.current then
+        for path in pairs(lo.iconsOf[lo.current + 1] or {}) do set[path] = true end
+    end
+    local list = {}
+    for path in pairs(set) do
+        if Texture(path) then list[#list + 1] = path end
+    end
+    table.sort(list, function(a, b)
+        local ca, cb = iconCategory[a] or OTHER, iconCategory[b] or OTHER
+        if ca ~= cb then return ca < cb end
+        return a < b
+    end)
+    picker.list = list
 end
 
--- Builds picker.cats for the loadout at the 0-based index. In "bag" mode that is the icons of items in the bag, in every
--- loadout, and the loadout's current icon. It never falls back to every icon.
-local function BuildCategories(lo, idx)
-    local cats = {}
-    for i = 1, OTHER do cats[i] = { name = i <= #Icons and Icons[i].name or "Other", icons = {} } end
-    local current = choices[CharacterKey() .. "\t" .. tostring(lo.names[idx + 1])]
-    if Config.PickerSource == "all" then
-        for i, cat in ipairs(Icons) do for _, path in ipairs(cat.icons) do cats[i].icons[#cats[i].icons + 1] = path end end
-    else
-        local set = BagIcons()
-        if not set then
-            if not bagWarned then
-                bagWarned = true
-                log("could not read the bag (%s), the picker shows only the icons of items in the loadouts", N.InventoryProperty.name)
-            end
-            set = {}
-        end
-        for path in pairs(lo.icons or {}) do set[path] = true end
-        if current then set[current] = nil end
-        local list = {}
-        for path in pairs(set) do list[#list + 1] = path end
-        table.sort(list)
-        for _, path in ipairs(list) do
-            local c = cats[iconCategory[path] or OTHER].icons
-            c[#c + 1] = path
-        end
-    end
-    picker.category, picker.page = nil, 1
-    if current and Config.PickerSource ~= "all" then
-        local ci = iconCategory[current] or OTHER
-        table.insert(cats[ci].icons, 1, current)
-        picker.category = ci
-    end
-    if not picker.category then
-        for i, cat in ipairs(cats) do if #cat.icons > 0 then picker.category = i break end end
-    end
-    picker.category = picker.category or 1
-    picker.cats = cats
-end
+local function PageCount() return math.max(1, math.ceil(#picker.list / math.max(1, #picker.buttons))) end
 
-local function PageCount(cat)
-    local per = Config.PickerColumns * Config.PickerRows
-    return math.max(1, math.ceil(#picker.cats[cat].icons / per))
-end
-
+-- Fills the grid from the first icon of the page, in order, and collapses the cells after the last one, so no
+-- cell inside the grid is empty. An icon that stops loading is dropped and the page is filled again.
 local function ShowPage()
-    local cat = picker.cats[picker.category]
-    local per = Config.PickerColumns * Config.PickerRows
-    local first = (picker.page - 1) * per
-    for i, entry in ipairs(picker.buttons) do
-        local path = cat.icons[first + i]
-        if path and not SetImageTexture(entry.image, path) then
-            path = nil
-            pcall(function() entry.button:SetVisibility(2) end) -- hidden, keeps its cell
-        elseif path then
-            pcall(function() entry.button:SetVisibility(VISIBLE) end)
-        else
-            pcall(function() entry.button:SetVisibility(COLLAPSED) end)
+    local per = #picker.buttons
+    for _ = 1, 3 do
+        local dropped = false
+        local first = (picker.page - 1) * per
+        for i, entry in ipairs(picker.buttons) do
+            local path = picker.list[first + i]
+            if path and not (Valid(entry.image) and SetImageTexture(entry.image, path)) then
+                table.remove(picker.list, first + i)
+                dropped = true
+                break
+            end
+            entry.path = path
+            if Valid(entry.button) then
+                pcall(function() entry.button:SetVisibility(path and VISIBLE or COLLAPSED) end)
+                pcall(function() entry.button:SetBackgroundColor(path and path == picker.pending and SELECTED_COLOR or NORMAL_COLOR) end)
+            end
         end
-        entry.path = path
+        if not dropped then break end
     end
-    for i, tab in ipairs(picker.tabs) do
-        local on = i == picker.category
-        pcall(function() tab.button:SetVisibility(#picker.cats[i].icons > 0 and VISIBLE or COLLAPSED) end)
-        pcall(function() tab.button:SetBackgroundColor(on and { R = 0.45, G = 0.35, B = 0.15, A = 1 } or { R = 0.12, G = 0.1, B = 0.08, A = 0.9 }) end)
+    picker.page = math.max(1, math.min(picker.page, PageCount()))
+    local pages = PageCount()
+    SetText(picker.pageText, string.format("Page %d of %d, %d icons", picker.page, pages, #picker.list))
+    for _, b in ipairs({ picker.prev, picker.next }) do
+        if Valid(b) then pcall(function() b:SetVisibility(pages > 1 and VISIBLE or COLLAPSED) end) end
     end
-    if Valid(picker.title) then
-        pcall(function()
-            picker.title:SetText(FText(string.format("Icon for %s    %s %d/%d", picker.loadoutName or "?", cat.name,
-                picker.page, PageCount(picker.category))))
-        end)
+end
+
+local function SetPicture(img, candidates, size)
+    if SetFirstTexture(img, candidates, size) then return true end
+    if Valid(img) then pcall(function() img:SetVisibility(COLLAPSED) end) end
+    return false
+end
+
+-- The side panel: the selection, then each hand with its item's icon and name, then the note.
+local function PaintPickerPanel()
+    local lo, index = picker.lo, picker.index
+    if not (lo and index) then return end
+    local size = Config.PickerHandIconSize
+    for _, h in ipairs({ { "left", picker.leftImage, picker.leftText, "Left hand" },
+                         { "right", picker.rightImage, picker.rightText, "Right hand" } }) do
+        local id = lo.now[h[1]]
+        SetPicture(h[2], { id and ItemIcons[id] or nil }, size)
+        SetText(h[3], h[4] .. "\n" .. (id and ItemName(id) or "Empty"))
     end
+    local p = picker.pending
+    local text = "Nothing selected"
+    if p == HAND_LEFT or p == HAND_RIGHT then
+        local side = p == HAND_LEFT and "left" or "right"
+        text = (side == "left" and "Left" or "Right") .. " hand icon"
+        if not HandIcon(lo, index, side) then text = text .. "\n(hand empty, shows the default)" end
+    elseif p then
+        text = "This icon"
+    end
+    SetText(picker.selectedText, text)
+    SetPicture(picker.selectedImage, Candidates(p, index, lo), size)
+    SetText(picker.title, string.format("Icon for %s", picker.loadoutName or "?"))
+end
+
+local function AddH(box, w, pad)
+    local sl = try(function() return box:AddChildToHorizontalBox(w) end)
+    if pad and sl then pcall(function() sl:SetPadding(pad) end) end
+end
+local function AddV(box, w, pad)
+    local sl = try(function() return box:AddChildToVerticalBox(w) end)
+    if pad and sl then pcall(function() sl:SetPadding(pad) end) end
+end
+
+-- One side panel row, a picture and a text. Returns both.
+local function PanelRow(w, parent)
+    local row, img, tb = NewWidget("HorizontalBox", w), NewWidget("Image", w), MakeText(w, "", 16)
+    if not (row and img and tb) then return nil, nil end
+    pcall(function() img:SetBrushSize({ X = Config.PickerHandIconSize, Y = Config.PickerHandIconSize }) end)
+    AddH(row, img, { Left = 0, Top = 0, Right = 10, Bottom = 0 })
+    AddH(row, tb)
+    AddV(parent, row, { Left = 0, Top = 6, Right = 0, Bottom = 0 })
+    return img, tb
 end
 
 local function BuildPicker()
     local w = wheel.widget
     local canvas = RootCanvas(w)
     if not canvas then return false end
-    local border = NewWidget("Border", w)
-    local box = NewWidget("VerticalBox", w)
-    local tabsBox = NewWidget("HorizontalBox", w)
-    local grid = NewWidget("UniformGridPanel", w)
-    local nav = NewWidget("HorizontalBox", w)
-    if not (border and box and tabsBox and grid and nav) then log("could not build the icon picker") return false end
+    local border, box, mid, left = NewWidget("Border", w), NewWidget("VerticalBox", w), NewWidget("HorizontalBox", w), NewWidget("VerticalBox", w)
+    local grid, pageRow, bottom = NewWidget("UniformGridPanel", w), NewWidget("HorizontalBox", w), NewWidget("HorizontalBox", w)
+    local side, sideBox = NewWidget("Border", w), NewWidget("VerticalBox", w)
+    if not (border and box and mid and left and grid and pageRow and bottom and side and sideBox) then
+        log("could not build the icon picker") return false
+    end
     pcall(function() border:SetBrushColor({ R = 0.03, G = 0.025, B = 0.02, A = 0.92 }) end)
     pcall(function() border:SetPadding({ Left = 16, Top = 12, Right = 16, Bottom = 12 }) end)
     pcall(function() border:SetContent(box) end)
+    pcall(function() side:SetBrushColor({ R = 0.09, G = 0.07, B = 0.05, A = 0.95 }) end)
+    pcall(function() side:SetPadding({ Left = 12, Top = 10, Right = 12, Bottom = 10 }) end)
+    pcall(function() side:SetContent(sideBox) end)
     local slot = try(function() return canvas:AddChildToCanvas(border) end)
     pcall(function()
         slot:SetAnchors({ Minimum = { X = 0.5, Y = 0.5 }, Maximum = { X = 0.5, Y = 0.5 } })
@@ -768,17 +924,14 @@ local function BuildPicker()
     end)
 
     picker.title = MakeText(w, "", 22)
-    if picker.title then pcall(function() box:AddChildToVerticalBox(picker.title) end) end
-    pcall(function() box:AddChildToVerticalBox(tabsBox) end)
-    picker.tabs = {}
-    for i = 1, OTHER do
-        local b = MakeButton(w, MakeText(w, i <= #Icons and Icons[i].name or "Other", 16))
-        if b then
-            pcall(function() tabsBox:AddChildToHorizontalBox(b) end)
-            picker.tabs[i] = { button = b }
-        end
-    end
-    pcall(function() box:AddChildToVerticalBox(grid) end)
+    if picker.title then AddV(box, picker.title, { Left = 0, Top = 0, Right = 0, Bottom = 8 }) end
+    AddV(box, mid)
+    AddH(mid, left)
+    AddH(mid, side, { Left = 16, Top = 0, Right = 0, Bottom = 0 })
+
+    -- A grid that fills its column spreads the few cells of the last page across the whole width.
+    local gridSlot = try(function() return left:AddChildToVerticalBox(grid) end)
+    if gridSlot then pcall(function() gridSlot:SetHorizontalAlignment(1) end) end
     pcall(function() grid:SetSlotPadding({ Left = 3, Top = 3, Right = 3, Bottom = 3 }) end)
     picker.buttons = {}
     for r = 0, Config.PickerRows - 1 do
@@ -792,15 +945,69 @@ local function BuildPicker()
             end
         end
     end
-    pcall(function() box:AddChildToVerticalBox(nav) end)
-    picker.prev = MakeButton(w, MakeText(w, "< Prev", 18))
-    picker.next = MakeButton(w, MakeText(w, "Next >", 18))
-    picker.close = MakeButton(w, MakeText(w, "Close", 18))
-    for _, b in ipairs({ picker.prev, picker.next, picker.close }) do
-        if b then pcall(function() nav:AddChildToHorizontalBox(b) end) end
+    AddV(left, pageRow, { Left = 0, Top = 8, Right = 0, Bottom = 0 })
+    picker.prev, picker.next = NewGameButton("< Prev"), NewGameButton("Next >")
+    picker.pageText = MakeText(w, "", 16)
+    if picker.prev then AddH(pageRow, picker.prev, { Left = 0, Top = 0, Right = 12, Bottom = 0 }) end
+    if picker.pageText then AddH(pageRow, picker.pageText, { Left = 0, Top = 6, Right = 12, Bottom = 0 }) end
+    if picker.next then AddH(pageRow, picker.next) end
+
+    local function Header(text)
+        local tb = MakeText(w, text, 18)
+        if tb then AddV(sideBox, tb, { Left = 0, Top = 10, Right = 0, Bottom = 0 }) end
+    end
+    Header("Selected icon")
+    picker.selectedImage, picker.selectedText = PanelRow(w, sideBox)
+    Header("In your hands now")
+    picker.leftImage, picker.leftText = PanelRow(w, sideBox)
+    picker.rightImage, picker.rightText = PanelRow(w, sideBox)
+    local note = MakeText(w, table.concat(Config.HandNote, "\n"), 14)
+    if note then AddV(sideBox, note, { Left = 0, Top = 14, Right = 0, Bottom = 0 }) end
+
+    AddV(box, bottom, { Left = 0, Top = 12, Right = 0, Bottom = 0 })
+    picker.okButton, picker.leftButton = NewGameButton("OK"), NewGameButton("Use left hand icon")
+    picker.rightButton, picker.cancelButton = NewGameButton("Use right hand icon"), NewGameButton("Cancel")
+    for _, b in ipairs({ picker.okButton, picker.leftButton, picker.rightButton, picker.cancelButton }) do
+        if b then AddH(bottom, b, { Left = 0, Top = 0, Right = 10, Bottom = 0 }) end
     end
     picker.root = border
-    log("icon picker built: %d icon buttons, %d categories", #picker.buttons, #picker.tabs)
+    log("icon picker built: %d icon buttons, game buttons %s", #picker.buttons,
+        Valid(try(function() return picker.okButton[N.GameButtonInner.name] end)) and "ok" or "plain")
+    return true
+end
+
+-- Reads the bag and the loadouts again. Returns false when the loadout being edited no longer exists. The grid, the
+-- panel and the selection are redrawn only when what they show changed.
+local function RefreshPicker(force)
+    local comp = PlayerComponent()
+    if not comp then return false end
+    local lo = ReadLoadouts(comp, true)
+    local index
+    for i = 1, lo.count do
+        if lo.names[i] == picker.loadoutName then index = i break end
+    end
+    if not index then return false end
+    local sig = table.concat({ lo.bag and lo.bag.sig or "nobag", tostring(lo.now.left), tostring(lo.now.right), index, lo.count,
+        lo.current or "-" }, "|")
+    if not force and sig == picker.sig then return true end
+    picker.lo, picker.index, picker.sig = lo, index, sig
+    RebuildList(lo)
+    PaintPickerPanel()
+    ShowPage()
+    return true
+end
+
+local function ShowPicker(loadoutName)
+    if not (Valid(picker.root) or BuildPicker()) then return false end
+    picker.loadoutName, picker.pressed, picker.sig, picker.page = loadoutName, {}, nil, 1
+    picker.pending = choices[CharacterKey() .. "\t" .. loadoutName] or HAND_LEFT
+    if not RefreshPicker(true) then return false end
+    for i, path in ipairs(picker.list) do
+        if path == picker.pending then picker.page = math.ceil(i / #picker.buttons) break end
+    end
+    ShowPage()
+    pcall(function() picker.root:SetVisibility(VISIBLE) end)
+    picker.open, picker.refreshedAt = true, os.clock()
     return true
 end
 
@@ -809,16 +1016,11 @@ local function OpenPicker()
     local idx = HoveredIndex()
     local lo = wheel.loadouts
     if not (idx and lo and idx >= 0 and idx < lo.count) then ShowMessage("Point at a loadout first") return end
-    if not (Valid(picker.root) or BuildPicker()) then return end
-    picker.loadout, picker.loadoutName = idx, lo.names[idx + 1]
-    picker.pressed = {}
-    BuildCategories(lo, idx)
-    pcall(function() picker.root:SetVisibility(VISIBLE) end)
-    picker.open, wheel.pinned = true, true
+    if not ShowPicker(lo.names[idx + 1]) then return end
+    wheel.pinned = true
     local pc = UEHelpers.GetPlayerController()
     picker.cursorWas = try(function() return pc.bShowMouseCursor end)
     pcall(function() pc.bShowMouseCursor = true end)
-    ShowPage()
 end
 
 ClosePicker = function()
@@ -831,50 +1033,119 @@ ClosePicker = function()
     picker.cursorWas = nil
 end
 
-local function Assign(path)
-    local lo = wheel.loadouts
-    local name = lo and lo.names[picker.loadout + 1]
-    if not (name and path) then return end
-    choices[CharacterKey() .. "\t" .. name] = path
+-- Saves the selection for the loadout, if that loadout still exists under the same name. Returns true when saved.
+local function ApplyPending()
+    local name, choice = picker.loadoutName, picker.pending
+    local comp = PlayerComponent()
+    local lo = comp and ReadLoadouts(comp)
+    local found = false
+    for i = 1, lo and lo.count or 0 do if lo.names[i] == name then found = true end end
+    if not (name and choice and found) then ShowMessage("That loadout is gone, the icon was not saved", C.Colors.Yellow) return false end
+    choices[CharacterKey() .. "\t" .. name] = choice
     SaveChoices()
     if wheel.loadouts and #wheel.slots > 0 then PaintIcons() end
     if RefreshPanelIcon then RefreshPanelIcon() end
-    log("icon for %s set to %s", name, path)
+    log("icon for %s set to %s", name, choice)
+    return true
 end
 
 -- A click is a press then release while hovered. Buttons swallow the mouse, so the PlayerInput never sees it.
 local function Clicked(id, button)
     if not Valid(button) then return false end
-    local hovered = try(function() return button:IsHovered() end) == true
+    local inner = InnerButton(button)
+    local hovered = try(function() return inner:IsHovered() end) == true
     -- The dev test driver cannot press the mouse, so it raises this shared flag over a hovered button instead.
     local fake = hovered and try(function() return ModRef:GetSharedVariable("SNMAS.test.click") end) == "1"
     if fake then pcall(function() ModRef:SetSharedVariable("SNMAS.test.click", "") end) return true end
-    local down = try(function() return button:IsPressed() end) == true
+    local down = try(function() return inner:IsPressed() end) == true
     local was = picker.pressed[id]
     picker.pressed[id] = down
     return was and not down and hovered
 end
 
+-- Closes the picker after OK or Cancel. From the wheel it closes the wheel too.
+local function EndPicker()
+    if wheel.panelMode then ClosePanelPicker() return end
+    ClosePicker()
+    wheel.pinned = false
+    CloseWheel(false)
+end
+
+local function Select(choice)
+    picker.pending = choice
+    PaintPickerPanel()
+    ShowPage()
+end
+
 local function PollPicker()
-    if Clicked("close", picker.close) then
-        if wheel.panelMode then ClosePanelPicker() return end
-        ClosePicker()
-        wheel.pinned = false
-        CloseWheel(false)
-        return
-    end
-    local pages = PageCount(picker.category)
+    if not Valid(picker.root) then EndPicker() return end
+    if Clicked("cancel", picker.cancelButton) then EndPicker() return end
+    if Clicked("ok", picker.okButton) then ApplyPending() EndPicker() return end
+    if Clicked("left", picker.leftButton) then Select(HAND_LEFT) end
+    if Clicked("right", picker.rightButton) then Select(HAND_RIGHT) end
+    local pages = PageCount()
     if Clicked("prev", picker.prev) then picker.page = picker.page > 1 and picker.page - 1 or pages ShowPage() end
     if Clicked("next", picker.next) then picker.page = picker.page < pages and picker.page + 1 or 1 ShowPage() end
-    for i, tab in ipairs(picker.tabs) do
-        if Clicked("tab" .. i, tab.button) then picker.category, picker.page = i, 1 ShowPage() end
-    end
     for i, entry in ipairs(picker.buttons) do
-        if entry.path and Clicked("icon" .. i, entry.button) then Assign(entry.path) end
+        if entry.path and Clicked("icon" .. i, entry.button) then Select(entry.path) end
+    end
+    local now = os.clock()
+    if now - picker.refreshedAt >= Config.PickerRefreshSeconds then
+        picker.refreshedAt = now
+        if not RefreshPicker(false) then
+            ShowMessage("The loadout was deleted or renamed, the picker was closed", C.Colors.Yellow)
+            EndPicker()
+        end
     end
 end
 
 -- Main loop -------------------------------------------------------------------------------------------------
+
+-- A slot key whose loadout was deleted. The game deletes a loadout in the inventory, the loadouts after it move up,
+-- and a bound key past the new count has nothing to switch to. The count seen last is saved, so a drop in it marks
+-- the keys that lost their loadout, and the first press of each shows one warning.
+-- A key below the new count may now point at another loadout. The name each key last pointed to is saved, and after a
+-- drop the first press of such a key shows what changed and does not switch. A rename keeps the count, so it switches.
+local deletedSlots = {}
+local shiftedSlots = {}
+local function ObserveCount(lo)
+    local count = lo.count
+    -- CharacterName reads as an unusable object in the world, so every character shares the "default" key. Swapping
+    -- characters in one session can show one false warning.
+    local who = CharacterKey()
+    local before = knownCount[who]
+    local names = slotNames[who] or {}
+    slotNames[who] = names
+    local dirty = false
+    if before and count < before then
+        for i = count + 1, before do deletedSlots[i] = true end
+        for i = 1, count do
+            if names[i] and lo.names[i] and names[i] ~= lo.names[i] then shiftedSlots[i] = true end
+        end
+        for i = count + 1, 9 do
+            if names[i] then names[i] = nil dirty = true end
+        end
+    end
+    for i = 1, count do
+        deletedSlots[i] = nil
+        if not names[i] and lo.names[i] then names[i] = lo.names[i] dirty = true end
+        if names[i] == lo.names[i] then shiftedSlots[i] = nil end
+    end
+    if before ~= count or dirty then
+        knownCount[who] = count
+        SaveChoices()
+    end
+end
+
+local function KeyLabel(chord)
+    local names = { One = "1", Two = "2", Three = "3", Four = "4", Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9" }
+    local parts = {}
+    if chord.ctrl then parts[#parts + 1] = "Ctrl" end
+    if chord.alt then parts[#parts + 1] = "Alt" end
+    if chord.shift then parts[#parts + 1] = "Shift" end
+    parts[#parts + 1] = names[chord.key] or chord.key
+    return table.concat(parts, "+")
+end
 
 -- Switches to the loadout at the 0-based index. A slot with no loadout, or the loadout that is already active, does
 -- nothing. A menu that owns the cursor ignores the key, as for the wheel.
@@ -885,7 +1156,32 @@ local function SwitchToSlot(idx)
     local comp = PlayerComponent()
     if not comp then return end
     local lo = ReadLoadouts(comp)
-    if idx >= lo.count or idx == lo.current then return end
+    ObserveCount(lo)
+    local chord = keys.slots[idx + 1] and keys.slots[idx + 1][1]
+    local label = chord and KeyLabel(chord) or ("Loadout " .. (idx + 1))
+    if idx >= lo.count then
+        if deletedSlots[idx + 1] then
+            deletedSlots[idx + 1] = nil
+            ShowMessage(string.format("Hotkey %s: its loadout was deleted", label), C.Colors.Yellow)
+        end
+        return
+    end
+    local who = CharacterKey()
+    local names = slotNames[who]
+    local now, was = lo.names[idx + 1], names and names[idx + 1]
+    if names and now and was ~= now then
+        names[idx + 1] = now
+        SaveChoices()
+        if shiftedSlots[idx + 1] then
+            shiftedSlots[idx + 1] = nil
+            local gone = true
+            for _, n in ipairs(lo.names) do if n == was then gone = false end end
+            ShowMessage(string.format(gone and "Hotkey %s now opens %s. %s was deleted. Press again to switch."
+                or "Hotkey %s now opens %s. %s moved to another key. Press again to switch.", label, now, was), C.Colors.Yellow)
+            return
+        end
+    end
+    if idx == lo.current then return end
     local ok, err = pcall(function() comp[N.ChangeLoadout.name](comp, idx) end)
     log("slot key: switch to loadout %d (%s): %s", idx, lo.names[idx + 1] or "?", ok and "ok" or tostring(err))
 end
@@ -908,6 +1204,10 @@ local function Poll()
     if not wheel.open and now - keysReadAt > Config.KeyRefreshSeconds then
         keysReadAt = now
         ReadKeys()
+        -- A count of 0 is skipped here, because the component reports it while the save loads.
+        local comp = PlayerComponent()
+        local n = comp and try(function() return comp[N.GetLoadoutCount.name](comp) end) or 0
+        if n > 0 then ObserveCount(ReadLoadouts(comp)) end
     end
     local wheelDown = AnyDown(pc, keys.wheel)
     local pickerDown = AnyDown(pc, keys.picker)
@@ -965,22 +1265,6 @@ local function Schedule(fast)
 end
 
 -- Settings rows ---------------------------------------------------------------------------------------------
-
--- Visits w's descendants, entering nested user widgets through their WidgetTree.
-local function FindChild(w, pred, depth)
-    if depth > 14 or not Valid(w) then return nil end
-    if depth > 0 and pred(w) then return w end
-    local tree = try(function() return w.WidgetTree end)
-    local inner = Valid(tree) and try(function() return tree.RootWidget end)
-    if Valid(inner) then return FindChild(inner, pred, depth + 1) end
-    local n = try(function() return w:GetChildrenCount() end) or 0
-    for i = 0, n - 1 do
-        local found = FindChild(try(function() return w:GetChildAt(i) end), pred, depth + 1)
-        if found then return found end
-    end
-    return nil
-end
-
 
 local function ClassIs(name) return function(w) return Name(try(function() return w:GetClass() end)) == name end end
 
@@ -1129,14 +1413,14 @@ end
 
 -- Inventory panel -------------------------------------------------------------------------------------------
 -- The inventory's LOADOUTS box gets the active loadout's icon beside the dropdown, a Change icon button that opens
--- the picker, and a Default button that drops the player's choice. Buttons are polled, as in the picker.
+-- the picker. Buttons are polled, as in the picker.
 
-local panel = { widget = nil, iconButton = nil, iconImage = nil, changeButton = nil, resetButton = nil, refreshedAt = -math.huge }
+local panel = { widget = nil, iconButton = nil, iconImage = nil, changeButton = nil, refreshedAt = -math.huge }
 
 local function ActiveLoadout()
     local comp = PlayerComponent()
     if not comp then return nil end
-    local lo = ReadLoadouts(comp)
+    local lo = ReadLoadouts(comp, true)
     if lo.current == nil or lo.current < 0 or lo.current >= lo.count then return nil end
     return lo, lo.current
 end
@@ -1145,24 +1429,22 @@ RefreshPanelIcon = function()
     if not (Valid(panel.widget) and Valid(panel.iconImage)) then return end
     local lo, idx = ActiveLoadout()
     if not lo then return end
-    SetFirstTexture(panel.iconImage, IconCandidates(idx + 1, lo.names[idx + 1], lo.left[idx + 1]), Config.PanelIconSize)
+    SetFirstTexture(panel.iconImage, IconCandidates(idx + 1, lo), Config.PanelIconSize)
 end
 
 local function OpenPanelPicker()
     local lo, idx = ActiveLoadout()
     if not lo then ShowMessage("No active loadout") return end
     if not EnsureWheel() then return end
-    wheel.loadouts = lo
-    if not (Valid(picker.root) or BuildPicker()) then return end
-    picker.loadout, picker.loadoutName = idx, lo.names[idx + 1]
-    picker.pressed = {}
-    BuildCategories(lo, idx)
     wheel.panelMode = true
     SetWheelParts(false)
     pcall(function() wheel.widget:SetVisibility(SELF_HIT_TEST_INVISIBLE) end)
-    pcall(function() picker.root:SetVisibility(VISIBLE) end)
-    picker.open, picker.cursorWas = true, nil
-    ShowPage()
+    if not ShowPicker(lo.names[idx + 1]) then
+        wheel.panelMode = false
+        pcall(function() wheel.widget:SetVisibility(COLLAPSED) end)
+        return
+    end
+    picker.cursorWas = nil
     log("picker opened from the inventory for loadout %d (%s)", idx, tostring(picker.loadoutName))
 end
 
@@ -1170,18 +1452,6 @@ ClosePanelPicker = function()
     ClosePicker()
     wheel.panelMode = false
     if Valid(wheel.widget) then pcall(function() wheel.widget:SetVisibility(COLLAPSED) end) end
-end
-
-local function ResetPanelIcon()
-    local lo, idx = ActiveLoadout()
-    if not lo then return end
-    local key = CharacterKey() .. "\t" .. lo.names[idx + 1]
-    if choices[key] then
-        choices[key] = nil
-        SaveChoices()
-    end
-    RefreshPanelIcon()
-    if lo.left[idx + 1] then ShowMessage("Icon reset to the left-hand item") else ShowMessage("Icon reset to the default") end
 end
 
 local function InsertAt(parent, idx, widget)
@@ -1237,13 +1507,11 @@ local function AttachPanel(w)
 
     local row = NewWidget("HorizontalBox", w)
     local change = TextButton(w, "Change icon", font)
-    local reset = TextButton(w, "Default", font)
-    if row and change and reset then
+    if row and change then
         pcall(function() row:AddChildToHorizontalBox(change) end)
-        pcall(function() row:AddChildToHorizontalBox(reset) end)
         pcall(function() box:AddChildToVerticalBox(row) end)
     end
-    panel.widget, panel.iconButton, panel.iconImage, panel.changeButton, panel.resetButton = w, iconButton, image, change, reset
+    panel.widget, panel.iconButton, panel.iconImage, panel.changeButton = w, iconButton, image, change
     panel.pressed = {}
     RefreshPanelIcon()
     log("added the loadout icon controls to the inventory panel")
@@ -1271,7 +1539,6 @@ local function PanelPoll()
     end
     if wheel.open then return end
     if PanelClicked("icon", panel.iconButton) or PanelClicked("change", panel.changeButton) then OpenPanelPicker() return end
-    if PanelClicked("reset", panel.resetButton) then ResetPanelIcon() return end
     local now = os.clock()
     if now - panel.refreshedAt > Config.PanelRefreshSeconds then
         panel.refreshedAt = now
