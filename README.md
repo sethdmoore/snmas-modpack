@@ -38,11 +38,11 @@ A repeatable camera flyover that measures frame rate. It may show places you hav
 
 ### Mod manager
 
-A Mods button in the title screen's main menu. It switches mods on and off, and the change applies after a restart. Not tested in game yet.
+A Mods button in the title screen's main menu. It switches mods on and off, and the change applies after a restart. Not in a release yet, because it has not been tested in game.
 
 ### Diagnostics
 
-Off by default. Measures which objects slow the game down.
+Off by default. Measures which objects slow the game down. A developer tool, not in the release zip.
 
 ### Shared helpers
 
@@ -50,7 +50,7 @@ Helpers the mods share.
 
 ## Install on Windows
 
-- Download `snmas-mods-<version>-with-ue4ss.zip` from [Releases](https://github.com/sethdmoore/snmas-modpack/releases) and extract the whole zip. The first release is not out yet.
+- Download `snmas-mods-<version>-with-ue4ss.zip` from [Releases](https://github.com/sethdmoore/snmas-modpack/releases) and extract the whole zip.
 - Right-click `install.ps1` and choose "Run with PowerShell".
 - Start the game.
 
