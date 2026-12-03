@@ -2,7 +2,7 @@
 # Other env vars: REPAK, UE4SS_ZIP, QUEST_PAK, MODS, ZIG_ALLOW_ANY, LUA, LUAC, PYTHON.
 
 lua := env("LUA", "lua5.4")
-luac := env("LUAC", "luac")
+luac := env("LUAC", "luac5.4")
 python := env("PYTHON", "python3")
 game_pak := env("SNMAS_GAME_DIR", "") / "SNM2020/Content/Paks/SNM2020-WindowsNoEditor.pak"
 
@@ -129,7 +129,7 @@ windows-cmd out="build.cmd":
     popd
     if not "%RC%"=="0" exit /b %RC%
     del /q "%OUT%\main.lib" "%OUT%\main.pdb" >nul 2>&1
-    echo Built %OUT%\main.dll. It is not byte-identical to the checked in hash, use just native for that.
+    echo Built %OUT%\main.dll. It is not byte-identical to the published release hash, use just native for that.
     exit /b 0
     CMD
 

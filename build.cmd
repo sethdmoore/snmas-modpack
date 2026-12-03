@@ -53,5 +53,5 @@ set "RC=%errorlevel%"
 popd
 if not "%RC%"=="0" exit /b %RC%
 del /q "%OUT%\main.lib" "%OUT%\main.pdb" >nul 2>&1
-echo Built %OUT%\main.dll. It is not byte-identical to the checked in hash, use just native for that.
+echo Built %OUT%\main.dll. It is not byte-identical to the published release hash, use just native for that.
 exit /b 0
