@@ -177,7 +177,11 @@ Threading rules, said once:
   - Replicated actors near the guest tick at the full rate on the host, because the host must simulate them.
 - **Mod:** SNMAS_Perf measures the distance to the nearest player. Everything within 100 m of any player keeps the full tick rate. The usual distance bands apply beyond that. Throttling by distance to the host only made the guest see stutter.
   - Optional and off by default: `NetUpdateByDistance` lowers `NetUpdateFrequency` for `BP_AI_Character_C` by distance (53 near, 10 beyond 100 m, 2 beyond 250 m).
-  - `CoopRemoteTickRate` (30) ticks objects near a remote player at 30 Hz. The game's own dedicated server default is a 30 Hz network tick.
+  - `CoopRemoteTickRate` (30) ticks objects near a remote player at 30 Hz. It applies only with `CoopThrottleReplicated = true`, which is off by default.
+- **Finding, 0.1.5-beta.1 live test:**
+  - A guest saw NPC health bars update 0.5 to 2 s late on some hits when either machine had F9 on, and normally with both off. A later test with `CoopRemoteTickRate` 15 plus `NetUpdateByDistance` also moved NPCs late and made arrows hard to aim.
+  - Likely causes, not yet confirmed one by one: the host slowing replicated actors (0.15 to 0.5 s) and the guest slowing health bar widget components. A world-space widget redraws only in its component's tick (`UWidgetComponent::TickComponent`, `UMG/Private/Components/WidgetComponent.cpp:1113`), so a 0.5 s interval is 0.5 s of stale bar.
+  - So in co-op the host throttles only local classes (particles, loot widgets), and neither side touches health bar widgets or their timers. Solo play keeps the full set.
 - **Fix in the project:**
   - Lower `NetUpdateFrequency` on NPCs, and set `MinNetUpdateFrequency` (for example 2 to 10). Turn on `net.UseAdaptiveNetUpdateFrequency 1`. It was 0 and showed +0.17 ms in solo, so test it in co-op.
   - Set `NetCullDistanceSquared` on NPCs, plants and props to the distance a player can see.

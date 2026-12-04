@@ -337,15 +337,16 @@ local function UpdateMode(others)
     if opt.coop then RevertURO() end
     -- Which classes are tracked depends on the mode, so rebuild the list and search again.
     BuildClasses()
-    if opt.coop and not Config.CoopThrottleReplicated then
-        -- Put everything that is not cosmetic back the way the game had it, and stop tracking it.
-        for _, rec in ipairs(opt.owners) do
-            for _, e in ipairs(rec.items) do
-                if not e.localOnly then Restore(e) e.dead = true end
-            end
+    -- Whatever the new class list no longer covers goes back to the game's values and stops being tracked.
+    -- Going back to solo needs nothing here: BuildClasses lists the classes again and the search finds them.
+    local managed = {}
+    for _, mc in ipairs(opt.classes) do managed[mc.name] = true end
+    for _, rec in ipairs(opt.owners) do
+        for _, e in ipairs(rec.items) do
+            if not managed[e.name] then Restore(e) e.dead = true end
         end
-        Compact()
     end
+    Compact()
     opt.pending = nil
     opt.scanQueue = {}
     for i, mc in ipairs(opt.classes) do opt.scanQueue[i] = mc end
@@ -784,7 +785,9 @@ BuildClasses = function()
     opt.classes = {}
     local function add(kind, rules)
         for k, cap in pairs(rules) do
-            if not (client or (opt.coop and not Config.CoopThrottleReplicated)) or Config.LocalOnlyClasses[k] then
+            -- With another player in the game, health bar widgets keep the game's tick on every machine.
+            local keep = not ((client or opt.coop) and k == N.WidgetComponentClass.name)
+            if keep and (not (client or (opt.coop and not Config.CoopThrottleReplicated)) or Config.LocalOnlyClasses[k]) then
                 opt.classes[#opt.classes + 1] = { kind = kind, name = k, cap = cap }
             end
         end
@@ -880,7 +883,7 @@ local function SnapHealthBar(w, health, maxHealth)
 end
 
 local function OnHealthChange(ctx, healthParam, maxParam)
-    if not (opt.on and Config.HealthBarIdleClear) then return end
+    if not (opt.on and Config.HealthBarIdleClear) or opt.client or opt.coop then return end
     local w = try(function() return ctx:get() end)
     if not (w and w:IsValid()) then return end
     if Config.HealthBarSnap then
@@ -889,7 +892,7 @@ local function OnHealthChange(ctx, healthParam, maxParam)
         if type(health) ~= "number" then health = nil end
         if type(maxHealth) ~= "number" then maxHealth = nil end
         ExecuteInGameThreadWithDelay(Config.HealthBarSnapDelayMs, function()
-            if opt.on then SnapHealthBar(w, health, maxHealth) end
+            if opt.on and not (opt.client or opt.coop) then SnapHealthBar(w, health, maxHealth) end
         end)
         return
     end
@@ -920,6 +923,13 @@ LoopInGameThreadWithDelay(1000, function()
     HookHealthbar()
     local now = os.clock()
     if not opt.on then hb.pending = {} end
+    if opt.client or opt.coop then
+        -- A timer this mod slowed goes back to the game's rate. One it cleared stays cleared until the next health change.
+        for _, p in pairs(hb.pending) do
+            if p.w:IsValid() and p.armed then RearmHealthTimer(p.w, Config.HealthBarGameInterval) end
+        end
+        hb.pending = {}
+    end
     for addr, p in pairs(hb.pending) do
         if not p.w:IsValid() then
             hb.pending[addr] = nil

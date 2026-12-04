@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Co-op: NPCs and health bars now keep the game's own rates on both the host and the guest, after a guest saw health bars update up to 2 seconds late. Solo play is unchanged.
+
 ## 0.1.5-beta.1
 
 - Co-op (beta, please report how it plays): with F9 on, everything within 100 m of any player keeps full speed, and objects near another player update 30 times a second. This replaces 0.1.4's slowdown by distance to the host, which made the guest stutter. Not yet tested with a real guest.

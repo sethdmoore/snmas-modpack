@@ -95,6 +95,17 @@ check "$cl" 'playing as a client'
 check "$cl" $'player parts touched:\t0\turo on:\t0\tasync tick:\tnil\tfx batch:\t1'
 check "$plain" $'skel 10m:'
 
+for m in host client; do
+    cs=$(cd "$TMP" && MOCK_COOPSAFE=$m "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+    check "$cs" "coopsafe $m: replicated throttled, widget interval, snap queued, timer:"$'\t0\t0\t0\t0\\.0166'
+    check "$cs" "coopsafe $m: particle at 300 m disabled:"$'\ttrue'
+done
+cs=$(cd "$TMP" && MOCK_COOPSAFE=switch "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$cs" $'coopsafe solo widget 300 m interval, snap queued:\t0\\.5\t1'
+check "$cs" $'coopsafe joined: widget interval, replicated throttled, snap queued:\t0\t0\t0'
+check "$cs" $'coopsafe left: widget interval, snap queued:\t0\\.5\t1'
+if grep -qE '^    CoopThrottleReplicated = true' mods/SNMAS_Perf/Scripts/config.lua; then echo "FAIL  CoopThrottleReplicated must default to false"; fail=1; else echo "ok    CoopThrottleReplicated defaults to false"; fi
+
 nohk=$(cd "$TMP" && MOCK_NOHOTKEYS=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
 check "$nohk" $'default hotkeys bound:\t0'
 if grep -qE '^    Hotkeys = true' mods/SNMAS_Diagnostics/Scripts/config.lua; then echo "FAIL  Diagnostics Hotkeys must default to false"; fail=1; else echo "ok    Diagnostics Hotkeys defaults to false"; fi

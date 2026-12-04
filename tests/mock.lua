@@ -4,15 +4,14 @@ local MODS = arg[1]
 package.path = MODS .. "/shared/?/?.lua;" .. package.path
 -- MOCK_GPU=<preset> runs SNMAS_Perf with that GpuPreset and an 80 percent resolution scale.
 local realDofile = dofile
-local perfEnv = os.getenv("MOCK_GPU") or os.getenv("MOCK_HB") or os.getenv("MOCK_HBHOOK") or os.getenv("MOCK_HBSNAP") or os.getenv("MOCK_SHADOW") or os.getenv("MOCK_WX") or os.getenv("MOCK_LOAD") or os.getenv("MOCK_MENUCAP") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_NETRATE") or os.getenv("MOCK_EXEMPT") or os.getenv("MOCK_NPCSIM")
+local perfEnv = os.getenv("MOCK_GPU") or os.getenv("MOCK_HB") or os.getenv("MOCK_HBHOOK") or os.getenv("MOCK_HBSNAP") or os.getenv("MOCK_SHADOW") or os.getenv("MOCK_WX") or os.getenv("MOCK_LOAD") or os.getenv("MOCK_MENUCAP") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_NETRATE") or os.getenv("MOCK_EXEMPT") or os.getenv("MOCK_NPCSIM") or os.getenv("MOCK_COOPSAFE")
 if true then
   function dofile(path)
     local cfg = realDofile(path)
     if perfEnv and path:find("SNMAS_Perf", 1, true) and path:find("config.lua", 1, true) then
       cfg.GpuPreset, cfg.ScreenPercentage = os.getenv("MOCK_GPU"), 80
       if os.getenv("MOCK_MENUCAP") then cfg.MenuFrameCap = 60 end
-      if MP_P2 or os.getenv("MOCK_MP") or os.getenv("MOCK_CLIENT") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_EXEMPT") or os.getenv("MOCK_HB") then cfg.CoopMaxRescanPerFrame = 100 end
-      if os.getenv("MOCK_MPCOSMETIC") then cfg.CoopThrottleReplicated = false end
+      if MP_P2 or os.getenv("MOCK_MP") or os.getenv("MOCK_CLIENT") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_EXEMPT") or os.getenv("MOCK_HB") or os.getenv("MOCK_COOPSAFE") then cfg.CoopMaxRescanPerFrame = 100 end
       if os.getenv("MOCK_HB") then cfg.HealthBarTimer = true end
       if os.getenv("MOCK_NPCSIM") then cfg.NpcSim = true end
       if os.getenv("MOCK_HBHOOK") then cfg.HealthBarIdleSeconds = 0 cfg.HealthBarSnap = false end
@@ -20,6 +19,11 @@ if true then
       if os.getenv("MOCK_NETRATE") then
         cfg.NetUpdateByDistance, cfg.NetUpdateClasses, cfg.CoopMaxRescanPerFrame = true, { ["BP_AI_NPC_C"] = true }, 100
       end
+    end
+    -- The default leaves replicated actors alone. These scenarios test the opt-in throttle.
+    if (os.getenv("MOCK_MP") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_NETRATE") or os.getenv("MOCK_EXEMPT"))
+        and path:find("SNMAS_Perf", 1, true) and path:find("config.lua", 1, true) then
+      cfg.CoopThrottleReplicated = true
     end
     if os.getenv("MOCK_SHADOW") and path:find("SNMAS_Perf", 1, true) and path:find("config.lua", 1, true) then
       cfg.ShadowPreset = os.getenv("MOCK_SHADOW")
@@ -108,7 +112,7 @@ BT_FAR = Obj("BehaviorTreeComponent", {owner = Obj("BP_AI_Controller_C", {dist =
 comps[#comps + 1] = BT_NEAR
 comps[#comps + 1] = BT_FAR
 PPV = nil
-if os.getenv("MOCK_MP") or os.getenv("MOCK_CLIENT") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_NETRATE") or os.getenv("MOCK_EXEMPT") then MP_ON = not os.getenv("MOCK_MPLATE") MP_P2 = Obj("BP_PlayerCharacter_C", {dist=35000}) end
+if os.getenv("MOCK_MP") or os.getenv("MOCK_CLIENT") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_NETRATE") or os.getenv("MOCK_EXEMPT") or os.getenv("MOCK_COOPSAFE") then MP_ON = not (os.getenv("MOCK_MPLATE") or os.getenv("MOCK_COOPSAFE") == "switch") MP_P2 = Obj("BP_PlayerCharacter_C", {dist=35000}) end
 if MP_P2 then
   local ctl = Obj("BP_PlayerController_C", {dist=30000})
   for _, owner in ipairs({ MP_P2, ctl }) do
@@ -117,7 +121,7 @@ if MP_P2 then
     end
   end
 end
-if os.getenv("MOCK_CLIENT") then IS_SERVER = false end
+if os.getenv("MOCK_CLIENT") or os.getenv("MOCK_COOPSAFE") == "client" then IS_SERVER = false end
 function FindAllOf(n) if n=="Widget_AI_Healthbar_C" then local r={} for _,c in ipairs(comps) do if c.widget then r[#r+1]=c.widget end end return r end if n=="BP_AI_NPC_C" then return npcs end if n=="BP_PlayerCharacter_C" then return MP_ON and {pawn, MP_P2} or {} end if n=="PostProcessVolume" then if not PPV then PPV = Obj("PostProcessVolume", {bUnbound=true}); PPV.AddOrUpdateBlendable=function(s, m, w) s.w=w end end return {PPV} end local r={} for _,c in ipairs(comps) do if c.cls==n then r[#r+1]=c end end return r end
 function StaticFindObject(p)
   if p:find(":SetErrorMessage") then
@@ -262,6 +266,48 @@ if os.getenv("MOCK_MP") then
 end
 local function wt(d) for _, c in ipairs(comps) do if c.owner.dist == d and c.cls == "WidgetComponent" then return c.widget.timer, c.iv end end end
 print("widget 10 m, 300 m:", select(2, wt(1000)), select(2, wt(30000)), "timers:", (wt(1000)), (wt(30000)))
+if os.getenv("MOCK_COOPSAFE") then
+  local mode = os.getenv("MOCK_COOPSAFE")
+  local path = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar.Widget_AI_Healthbar_C:OnHealthChange"
+  function FText(t) return "text:" .. t end
+  local function bar(p) return { Percent = p, SetPercent = function(b, v) b.Percent = v end } end
+  local function txt() return { SetText = function(b, v) b.Text = v end } end
+  local function settle() CLK_OFF = CLK_OFF + 10 for i = 1, 2500 do stepFn() end end
+  local function cmp(d, cls) for _, c in ipairs(comps) do if c.owner.dist == d and c.cls == cls then return c end end end
+  local function touchedReplicated()
+    local n = 0
+    for _, c in ipairs(comps) do
+      if (c.cls == "RPGCharacterMovementComponent" or c.cls == "SkeletalMeshComponent" or c.cls == "BehaviorTreeComponent"
+          or c.cls == "WidgetComponent") and (c.iv or 0) ~= 0 then n = n + 1 end
+    end
+    for _, n2 in ipairs(npcs) do if (n2.aiv or 0) ~= 0 then n = n + 1 end end
+    return n
+  end
+  local function snap(w)
+    w.HealthBar, w.HealthBar_OverTime, w.HealthText, w.HealthPercent = bar(1), bar(1), txt(), 0.25
+    local n0 = #timers
+    FireHook(path, { get = function() return w end }, { get = function() return 25 end }, { get = function() return 100 end })
+    return #timers - n0
+  end
+  local far = cmp(30000, "WidgetComponent")
+  if mode == "switch" then
+    settle()
+    print("coopsafe solo widget 300 m interval, snap queued:", far.iv, snap(far.widget))
+    MP_ON = true
+    settle()
+    print("coopsafe joined: widget interval, replicated throttled, snap queued:", far.iv or 0, touchedReplicated(), snap(far.widget))
+    MP_ON = false
+    settle()
+    print("coopsafe left: widget interval, snap queued:", far.iv, snap(far.widget))
+  else
+    settle()
+    local queued = snap(far.widget)
+    far.widget.timer = 0.0166
+    print("coopsafe " .. mode .. ": replicated throttled, widget interval, snap queued, timer:", touchedReplicated(), far.iv or 0, queued, far.widget.timer)
+    print("coopsafe " .. mode .. ": particle at 300 m disabled:", cmp(30000, "ParticleSystemComponent").en == false)
+  end
+  os.exit(0)
+end
 if os.getenv("MOCK_HBSNAP") then
   local path = "/Game/AI_Joe/Refactor/AI_Shared/Components/Widget_AI_Healthbar.Widget_AI_Healthbar_C:OnHealthChange"
   function FText(t) return "text:" .. t end

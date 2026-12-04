@@ -80,8 +80,11 @@ return {
         ["ParticleSystemComponent"] = { distance = 6000, visibleInterval = 0.1, renderedWithin = 0.5, maxVisibleDistance = 20000 },
     },
 
-    -- NPC health bars. Each NPC has a WidgetComponent with a Widget_AI_Healthbar. FarWidgetTick slows the components like
-    -- the other local-only classes. The profiles saved little from them, because UE only draws a widget that was seen
+    -- NPC health bars. Each NPC has a WidgetComponent with a Widget_AI_Healthbar. In solo play FarWidgetTick slows the
+    -- components like the other local-only classes. With another player in the game, on the host and on a guest, the
+    -- components and the health bar changes below are left alone. A world-space widget redraws in its component's tick
+    -- (UWidgetComponent::TickComponent, UMG/Private/Components/WidgetComponent.cpp:1113), so a slowed component showed
+    -- a guest's health bar up to 2 s late. The profiles saved little from them, because UE only draws a widget that was seen
     -- in the last 0.5 s.
     FarWidgetTick = true,
     FarWidgetInterval = 0.5,
@@ -124,11 +127,14 @@ return {
     -- so objects on the edge do not flip every pass. CoopMaxInterval, when set, also caps how long replicated
     -- classes wait beyond that radius. Skeletal meshes keep the game's animation settings in co-op.
     -- CoopThrottleReplicated = false throttles only LocalOnlyClasses (particles, loot widgets) and puts the rest back.
-    CoopThrottleReplicated = true,
+    -- It is false because slowing replicated actors on the host made a guest see health bars 0.5 to 2 s late. The
+    -- distance and remote zone settings below apply only when this is true.
+    CoopThrottleReplicated = false,
     CoopNearDistance = 10000,
     CoopHysteresis = 1000,
     CoopMaxInterval = nil,
-    -- Remote zone. Objects within CoopRemoteDistance of a remote player, and beyond the host's own CoopNearDistance,
+    -- Remote zone, used only when CoopThrottleReplicated is true. Objects within CoopRemoteDistance of a remote player,
+    -- and beyond the host's own CoopNearDistance,
     -- tick at this many per second instead of the NearTickRate cap. The game's own dedicated server default is a
     -- 30 Hz network tick, so guests already interpolate at that rate. nil turns the zone off, and then anything near
     -- any player keeps NearTickRate. Objects near the host's camera always keep NearTickRate.
