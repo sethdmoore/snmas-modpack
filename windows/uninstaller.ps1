@@ -214,10 +214,16 @@ foreach ($folder in $records) {
             # Put the original file back from the backup.
             Copy-Item -LiteralPath $entry.backup -Destination $entry.path -Force
             Say "  restored $($entry.path)"
-        } elseif (Test-Path -LiteralPath $entry.path) {
-            # The install added this file, so remove it.
-            Remove-Item -LiteralPath $entry.path -Force
-            $removed++
+        } else {
+            # The install added this file, so remove it. The Mods page renames the quest limit pak between
+            # <name>.pak and <name>.pak.off, so both names go.
+            $base = if ($entry.path.EndsWith(".pak.off")) { $entry.path.Substring(0, $entry.path.Length - 4) } else { $entry.path }
+            foreach ($path in @($entry.path, $base, ($base + ".off"))) {
+                if (($path -eq $entry.path -or $base.EndsWith(".pak")) -and (Test-Path -LiteralPath $path)) {
+                    Remove-Item -LiteralPath $path -Force
+                    $removed++
+                }
+            }
         }
     }
     Say "  removed $removed files the install added"

@@ -52,6 +52,8 @@ if [ "$ASSUME_YES" != 1 ]; then
     read -r -p "Press Enter to install, or press Ctrl+C to cancel " _ || die "Cancelled."
 fi
 
+QUEST=$PAYLOAD/QuestPak
+
 say
 say "Step 1: checking that the game is closed."
 check_game_closed
@@ -207,18 +209,18 @@ cat "$MODS_LIST.snmas-new" > "$MODS_LIST"
 rm -f "$MODS_LIST.snmas-new"
 if [ ${#added[@]} -gt 0 ]; then say "  added to mods.txt: ${added[*]}"; fi
 
-#@ Optional, for more than 3 tracked quests: run python3 snmas-mods/QuestPak/apply-quest-pak.py <game folder that holds SNM2020>
+#@ Optional, for more than 3 tracked quests. It replaces one game file and may cause quest marker bugs in co-op. Run python3 snmas-mods/QuestPak/apply-quest-pak.py <game folder that holds SNM2020>
 #@+ It builds SNM2020/Content/Paks/~mods/SNMAS_QuestLimit_P.pak from your own game files and stops if the game was updated.
 # The script checks the sha256 of every region it reads from the game pak, so a game update stops it.
-QUEST=$PAYLOAD/QuestPak
+# The installer builds the same pak but names it .pak.off, so the game ignores it until the Mods page switches it on.
 if [ -f "$QUEST/SNMAS_QuestLimit_P.manifest" ]; then
     if command -v python3 >/dev/null; then
         quest_out=$(mktemp -d)
         if python3 -I "$QUEST/apply-quest-pak.py" "$GAME" "$QUEST" "$quest_out" > /dev/null; then
             for pak in "$quest_out"/*.pak; do
-                install_file "$pak" "$PAK_FOLDER/~mods/$(basename "$pak")"
+                install_file "$pak" "$PAK_FOLDER/~mods/$(basename "$pak").off"
             done
-            say "  built the quest limit pak in SNM2020/Content/Paks/~mods"
+            say "  added the quest limit pak in SNM2020/Content/Paks/~mods, switched off"
         fi
         drop_tree "$quest_out"
     else

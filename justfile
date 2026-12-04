@@ -59,13 +59,13 @@ record-baseline: check-game
 pak: check-game verify
     GAME_PAK="{{game_pak}}" DIST="{{justfile_directory()}}/dist/pak" mods/SNMAS_QuestTracker/pak/build.sh
 
-# Build dist/snmas-mods-<version>.zip. UE4SS_ZIP bundles UE4SS, QUEST_PAK=1 bundles the quest delta, MODS picks mods.
-dist: lint test verify
+# Build dist/snmas-mods-<version>.zip with the quest delta. UE4SS_ZIP bundles UE4SS, QUEST_PAK=0 leaves the delta out, MODS picks mods.
+dist: lint test verify pak
     #!/usr/bin/env bash
     set -euo pipefail
     args=()
     [ -z "${UE4SS_ZIP:-}" ] || args+=(--ue4ss "$UE4SS_ZIP")
-    [ -z "${QUEST_PAK:-}" ] || args+=(--quest-pak dist/pak/SNMAS_QuestLimit_P.pak)
+    if [ "${QUEST_PAK:-1}" = 0 ]; then args+=(--no-quest-pak); else args+=(--quest-pak dist/pak/SNMAS_QuestLimit_P.pak); fi
     [ -z "${MODS:-}" ] || args+=(--mods "$MODS")
     build/package.sh "${args[@]}"
 

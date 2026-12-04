@@ -1,6 +1,6 @@
 return {
     -- Quests shown in the on-screen tracker, 0 for all. The game has 3 entry widgets, and the mod adds the rest.
-    -- Tracking more than 3 also needs SNMAS_QuestLimit_P.pak (pak/build.sh).
+    -- Tracking more than 3 also needs SNMAS_QuestLimit_P.pak (pak/build.sh), which installs switched off. See INSTALL.txt.
     MaxTrackedQuests = 0,
     -- The gameplay tag a quest log entry carries while it is tracked.
     TrackedTag = "Quest.Tracked",

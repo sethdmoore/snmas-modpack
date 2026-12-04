@@ -8,7 +8,7 @@ allowed='^(_G|_ENV|_VERSION|arg|assert|collectgarbage|debug|dofile|error|getmeta
 allowed+='|StaticFindObject|StaticConstructObject|FindAllOf|FindFirstOf|FindObject|LoadAsset|FText|FName|ModRef|Key|ModifierKey|PropertyTypes'
 allowed+='|ExecuteInGameThread|ExecuteInGameThreadWithDelay|ExecuteInGameThreadAfterFrames|ExecuteWithDelay|CancelDelayedAction'
 allowed+='|LoopInGameThreadWithDelay|LoopInGameThreadAfterFrames|NotifyOnNewObject|RegisterHook|RegisterKeyBind'
-allowed+='|RegisterLoadMapPreHook|RegisterLoadMapPostHook)$'
+allowed+='|RegisterLoadMapPreHook|RegisterLoadMapPostHook|IterateGameDirectories)$'
 fail=0
 while IFS= read -r f; do
     case $(head -n 1 "$f") in *Generated*) continue ;; esac

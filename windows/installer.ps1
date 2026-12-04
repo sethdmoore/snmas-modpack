@@ -7,11 +7,13 @@
 #   1. Checks that the game is closed.
 #   2. Finds the game through Steam, or asks you to pick the game folder.
 #   3. Checks that the mods are not installed already.
-#   4. Decides whether UE4SS (the mod loader) is needed, and asks about the optional Engine.ini settings.
+#   4. Decides whether UE4SS (the mod loader) is needed, and asks about one optional change: the Engine.ini
+#      settings.
 #   5. Checks that Windows allows changes to the game folder. It never asks for admin rights.
 #   6. Backs up every file it is about to change into a dated folder inside the game folder, then copies
 #      UE4SS if needed and the mods. Every change goes into a record, so uninstaller.ps1 can undo exactly those.
 #   7. Only if you said yes: adds faster loading and texture settings to the game's Engine.ini.
+#      The quest limit pak is built in step 6 and installed switched off, as .pak.off.
 # It downloads nothing and changes nothing outside the game folder and Engine.ini.
 
 # Optional settings for testing. Players do not need any of them.
@@ -214,6 +216,7 @@ if ($EngineIni -eq "") {
 }
 $changeEngineIni = $EngineIni.Trim().ToLower().StartsWith("y")
 
+
 # --- Step 5: check that the folders can be written -------------------------------------------------
 
 Say ""
@@ -352,7 +355,7 @@ try {
     Save-Record
     if ($added.Count -gt 0) { Say "  added to mods.txt: $($added -join ', ')" }
 
-    # The quest limit pak is built here from the player's own game pak and a delta that holds no game data.
+    # The quest limit pak is built here, as .pak.off so the game ignores it until the Mods page switches it on, from their own game pak and a delta that holds no game data.
     # Each source region is checked against its sha256 first, and the finished pak against its own, so a
     # game update stops this step and QuestTracker keeps its 3 quests.
     $questDelta = Join-Path $Payload "QuestPak"
@@ -399,9 +402,9 @@ try {
             if ($outHash -ne $info["outsha256"]) { throw "the result does not match the expected checksum" }
             $questTemp = Join-Path ([System.IO.Path]::GetTempPath()) ("snmas-quest-" + $stamp + ".pak")
             [System.IO.File]::WriteAllBytes($questTemp, $out)
-            Install-File $questTemp (Join-Folder $PakFolder "~mods" $info["output"])
+            Install-File $questTemp (Join-Folder $PakFolder "~mods" ($info["output"] + ".off"))
             Remove-Item -LiteralPath $questTemp
-            Say "  built the quest limit pak in SNM2020\Content\Paks\~mods"
+            Say "  added the quest limit pak in SNM2020\Content\Paks\~mods, switched off"
         } catch {
             Say "  quest limit pak not installed: $($_.Exception.Message). QuestTracker keeps working with 3 quests."
         }

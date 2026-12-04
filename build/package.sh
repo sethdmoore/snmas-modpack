@@ -3,20 +3,26 @@
 #   --ue4ss <UE4SS_v4.0.0.zip>   bundles the official UE4SS zip unmodified. Its sha256 must match UE4SS_SHA256.
 #   --quest-pak <pak>            bundles a delta that rebuilds the quest limit pak from the player's own game pak.
 #                                No game bytes ship. Needs SNMAS_GAME_DIR, and REPAK if repak is not on PATH.
+#                                Required unless --no-quest-pak is given. The installers ask the player and default to no.
+#   --no-quest-pak               builds a zip without the delta, so the installers do not ask.
 #   --mods <name,name>           ships only the listed mods, plus shared/SNMASCommon. Default is every mod but TestDriver.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 UE4SS_ZIP=""
 QUEST_PAK=""
+NO_QUEST_PAK=0
 ONLY=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --ue4ss) UE4SS_ZIP=$(realpath "$2"); shift 2 ;;
         --mods) ONLY=",$2,"; shift 2 ;;
         --quest-pak) QUEST_PAK=$(realpath "$2"); shift 2 ;;
+        --no-quest-pak) NO_QUEST_PAK=1; shift ;;
         *) echo "unknown option $1" >&2; exit 2 ;;
     esac
 done
+
+[ -n "$QUEST_PAK" ] || [ "$NO_QUEST_PAK" = 1 ] || { echo "pass --quest-pak <pak> (just pak builds it), or --no-quest-pak" >&2; exit 2; }
 
 # sha256 of UE4SS_v4.0.0.zip, from the GitHub release. installer.ps1 pins the same value.
 UE4SS_SHA256=251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45

@@ -30,6 +30,30 @@ local f = io.open(tmp .. "/w.txt", "wb") f:write(sample) f:close()
 M.Write(tmp .. "/w.txt", off) M.Write(tmp .. "/w.txt", sample)
 check(M.Read(tmp .. "/w.txt.bak") == sample and M.Read(tmp .. "/w.txt") == sample, "the backup is taken once, from the original")
 
+-- quest limit pak ---------------------------------------------------------------------------------------------
+local Pak = dofile(MOD .. "/Scripts/pak.lua")
+local function put(path, s2) local fh = assert(io.open(path, "wb")) fh:write(s2) fh:close() end
+local function has(path) local fh = io.open(path, "rb") if fh then fh:close() return true end return false end
+local PAKDIR = tmp .. "/Game/Content/Paks/~mods"
+sh("mkdir -p '" .. PAKDIR .. "'")
+local PAK, PAKOFF = PAKDIR .. "/SNMAS_QuestLimit_P.pak", PAKDIR .. "/SNMAS_QuestLimit_P.pak.off"
+put(PAK, "pakbytes")
+check(Pak.Folder({ Game = { Content = { Paks = { ["~mods"] = { __absolute_path = PAKDIR } } } } }) == PAKDIR, "the pak folder comes from the Game directory UE4SS reports")
+check(Pak.Folder({ Other = { Content = { Paks = { ["~mods"] = { __absolute_path = "X:\\g\\~mods" } } } } }) == "X:\\g\\~mods",
+    "a game folder not named Game is found by its Content/Paks, on any drive")
+check(Pak.Folder({ Game = { Content = { Paks = {} } } }) == nil and Pak.Folder(nil) == nil and Pak.Folder({}) == nil, "no ~mods folder gives nil")
+check(Pak.Find(nil) == nil and Pak.Find(tmp .. "/nowhere") == nil, "no pak in the folder gives nil")
+local info = Pak.Find(PAKDIR)
+check(info and info.state == true and info.on == PAK, "a pak is found as on")
+check(Pak.Set(info, false) and not has(PAK) and has(PAKOFF) and info.state == false, "off renames the pak to .pak.off")
+check(Pak.Find(PAKDIR).state == false, "a .pak.off alone is found as off")
+check(Pak.Set(info, true) and has(PAK) and not has(PAKOFF) and M.Read(PAK) == "pakbytes", "on renames it back, bytes intact")
+put(PAKOFF, "stale")
+local clash = Pak.Find(PAKDIR)
+local okSet, errSet = Pak.Set(clash, false)
+check(okSet == nil and errSet:find("already exists", 1, true) and M.Read(PAK) == "pakbytes" and M.Read(PAKOFF) == "stale", "a rename never overwrites a file")
+os.remove(PAKOFF)
+
 -- Engine mocks -----------------------------------------------------------------------------------------------
 local nextAddr = 1000
 local function Obj(cls, t)
@@ -160,6 +184,7 @@ local wbl = Obj("WidgetBlueprintLibrary", {
         return w
     end,
 })
+function IterateGameDirectories() return { Game = { Content = { Paks = { ["~mods"] = { __absolute_path = PAKDIR } } } } } end
 function LoadAsset() end
 function StaticFindObject(path)
     if path == "/Script/UMG.Default__WidgetBlueprintLibrary" then return wbl end
@@ -205,7 +230,12 @@ local host = onScreen()
 check(host ~= nil, "clicking Mods opens the page")
 local rows = {}
 for _, w in ipairs(made) do if w.__cls == "SettingRow_C" then rows[#rows + 1] = w end end
-check(#rows == #cfg.Mods, "one row per listed mod (" .. #rows .. ")")
+check(#rows == #cfg.Mods, "one row per listed mod except the absent Native one, plus the pak row (" .. #rows .. ")")
+local function labelOf(row) return row.WidgetTree.RootWidget.children[1].text end
+local function rowFor(label, list) for _, r in ipairs(list or rows) do if labelOf(r) == label then return r end end end
+check(rowFor("Native") == nil, "Native has no row while mods.txt does not name it and its dll is missing")
+local pakRow = rowFor("Quest limit patch (more than 3 tracked quests)")
+check(pakRow and #rows == 8, "the quest limit pak has a row after the mods")
 local function boxOf(row) return row.SettingContent.content end
 local bench, perf
 for i, m in ipairs(cfg.Mods) do
@@ -241,6 +271,28 @@ perf.hovered = false
 shared["SNMAS_Perf"] = nil
 click(perf)
 
+-- The pak row renames the file and leaves mods.txt alone.
+local pakBox = boxOf(pakRow)
+local txtBefore = M.Read(tmp .. "/mods.txt")
+check(pakBox.checked == true, "the pak row starts checked while the .pak exists")
+click(pakBox)
+check(not has(PAK) and has(PAKOFF) and M.Read(PAKDIR .. "/SNMAS_QuestLimit_P.pak.off") == "pakbytes", "unchecking renames the pak to .pak.off")
+check(M.Read(tmp .. "/mods.txt") == txtBefore, "the pak switch does not touch mods.txt")
+check(noteText() == "Restart the game to apply", "the pak switch shows the restart note")
+click(pakBox)
+check(has(PAK) and not has(PAKOFF), "checking it renames the pak back")
+click(pakBox)
+check(pakBox.checked == false and not has(PAK) and has(PAKOFF), "unchecking again leaves the pak off")
+-- A leftover file under the target name blocks the rename. The box goes back, the files stay, nothing is retried.
+put(PAK, "leftover")
+click(pakBox)
+tick(3)
+check(pakBox.checked == false and M.Read(PAK) == "leftover" and M.Read(PAKOFF) == "pakbytes", "a blocked rename leaves both files and unchecks the box again")
+local function hasText(t) for _, c in ipairs(vbox.children) do if c.text == t then return true end end return false end
+check(hasText("Could not rename the quest limit pak"), "a blocked rename says so")
+os.remove(PAK)
+put(PAK, "pakbytes") os.remove(PAKOFF)
+
 -- Leave the page: Esc, then Back
 down.Escape = true tick() down.Escape = false tick()
 check(onScreen() == nil and host.removed, "Esc removes the page")
@@ -266,6 +318,68 @@ tick(40)
 local mine = 0
 for _, c in ipairs(menuBox.children) do if c.WidgetTree.RootWidget.children[1].text == "MODS" then mine = mine + 1 end end
 check(mine == 1 and #menuBox.children == 4, "reload leaves one Mods button (" .. mine .. ")")
+
+-- All mods off, with Native listed in mods.txt and its dll present ------------------------------------------------
+local function currentModsButton()
+    for _, c in ipairs(menuBox.children) do
+        if c.WidgetTree.RootWidget.children[1].text == "MODS" then return c end
+    end
+end
+local function pageRows(host)
+    local out = {}
+    for _, c in ipairs(host.WidgetTree.RootWidget.children[1].children[1].children) do
+        if c.__cls == "SettingRow_C" then out[#out + 1] = c end
+    end
+    return out
+end
+sh("mkdir -p '" .. tmp .. "/SNMAS_Native/dlls'")
+put(tmp .. "/SNMAS_Native/dlls/main.dll", "dll")
+local allOnTxt = sample:gsub("; Built", "SNMAS_Perf : 1\r\nSNMAS_ModManager : 1\r\nSNMAS_Native : 1\r\n; Built")
+put(tmp .. "/mods.txt", allOnTxt)
+press(currentModsButton().Button)
+local host4 = onScreen()
+local rows4 = pageRows(host4)
+check(host4 ~= nil and #rows4 == 9 and rowFor("Native", rows4) ~= nil, "Native has a row once mods.txt names it (" .. #rows4 .. " rows)")
+local allOffBtn, back4
+for _, c in ipairs(host4.WidgetTree.RootWidget.children[1].children[1].children) do
+    if c.__cls == "UI_Button_C" then
+        local t = c.WidgetTree.RootWidget.children[1].text
+        if t == "ALL MODS OFF" then allOffBtn = c elseif t == "BACK" then back4 = c end
+    end
+end
+check(allOffBtn ~= nil and back4 ~= nil, "the page has an All mods off button next to Back")
+check(boxOf(rowFor("Quest limit patch (more than 3 tracked quests)", rows4)).checked == true, "the pak row starts on")
+press(allOffBtn.Button)
+local after = M.Read(tmp .. "/mods.txt")
+local stillOn = {}
+for name in after:gmatch("(SNMAS_[%w_]+)%s*:%s*1") do stillOn[#stillOn + 1] = name end
+check(#stillOn == 1 and stillOn[1] == "SNMAS_ModManager", "All mods off writes 0 for every SNMAS mod and keeps the Mods page on (" .. table.concat(stillOn, ",") .. ")")
+check(after:find("SNMAS_Native : 0", 1, true) and after:find("SNMAS_Perf : 0", 1, true), "Native and Perf are off")
+check(after:gsub("SNMAS_%w+ : [01]", "") == allOnTxt:gsub("SNMAS_%w+ : [01]", ""), "All mods off changes nothing but the digits")
+check(not has(PAK) and has(PAKOFF), "All mods off renames the quest limit pak")
+local anyChecked = false
+for _, r in ipairs(rows4) do if boxOf(r).checked then anyChecked = true end end
+check(not anyChecked, "every box shows off")
+local note4
+for _, c in ipairs(host4.WidgetTree.RootWidget.children[1].children[1].children) do if c.text and c.text:find("Restart") then note4 = c.text end end
+check(note4 == "Restart the game to apply", "All mods off shows the restart note")
+press(allOffBtn.Button)
+check(M.Read(tmp .. "/mods.txt") == after, "pressing it again changes nothing")
+click(boxOf(rowFor("Native", rows4)))
+check(M.Read(tmp .. "/mods.txt"):find("SNMAS_Native : 1", 1, true) ~= nil, "a row can be switched back on after All mods off")
+check(onScreen() == host4, "the page stays open")
+press(back4.Button)
+check(onScreen() == nil, "Back closes it")
+
+-- Without the pak file there is no pak row.
+os.remove(PAKOFF)
+press(currentModsButton().Button)
+local host5 = onScreen()
+check(host5 ~= nil and #pageRows(host5) == 8 and rowFor("Quest limit patch (more than 3 tracked quests)", pageRows(host5)) == nil,
+    "without the pak there are 8 rows and no pak row")
+down.Escape = true tick() down.Escape = false tick()
+put(PAK, "pakbytes")
+put(tmp .. "/mods.txt", sample)
 
 -- Update check -----------------------------------------------------------------------------------------------
 local U = dofile(MOD .. "/Scripts/update.lua")

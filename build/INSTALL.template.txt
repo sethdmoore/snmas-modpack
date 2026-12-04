@@ -14,6 +14,8 @@ Linux (Steam with Proton)
 4. It finds the game through Steam, or asks for the game folder. It prints the Steam launch option to set. Then start the game.
 To remove the mods, close the game and run: bash uninstall.sh
 
+Everything installs, including the optional quest limit patch, which stays switched off. Switch each part on or off on the Mods page in the title menu. A restart applies the change.
+
 By hand, on Linux or Windows, if the installer does not work (install.sh does the same steps)
 @MANUAL_STEPS@
 Optional, by hand: faster loading and sharper textures

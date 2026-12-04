@@ -104,9 +104,16 @@ for ((r = ${#records[@]} - 1; r >= 0; r--)); do
             cp -p "$backup" "$path"
             backups+=("$backup")
             say "  restored $path"
-        elif [ -e "$path" ]; then
-            rm -f "$path"
-            removed=$((removed + 1))
+        else
+            # The Mods page renames the quest limit pak between <name>.pak and <name>.pak.off, so both names go.
+            base=${path%.off}
+            for target in "$path" "$base" "$base.off"; do
+                if [ "$target" != "$path" ] && [[ "$base" != *.pak ]]; then continue; fi
+                if [ -e "$target" ]; then
+                    rm -f "$target"
+                    removed=$((removed + 1))
+                fi
+            done
         fi
     done
     say "  removed $removed files the install added"

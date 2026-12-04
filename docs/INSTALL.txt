@@ -14,13 +14,15 @@ Linux (Steam with Proton)
 4. It finds the game through Steam, or asks for the game folder. It prints the Steam launch option to set. Then start the game.
 To remove the mods, close the game and run: bash uninstall.sh
 
+Everything installs, including the optional quest limit patch, which stays switched off. Switch each part on or off on the Mods page in the title menu. A restart applies the change.
+
 By hand, on Linux or Windows, if the installer does not work (install.sh does the same steps)
 1. A zip named "with-ue4ss" holds UE4SS_v4.0.0.zip, the official release unmodified (sha256 251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45).
    Check it with sha256sum. Otherwise get it from
    https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0. Extract it into <game>/SNM2020/Binaries/Win64
 2. Copy everything inside snmas-mods/Win64 into <game>/SNM2020/Binaries/Win64
 3. Open Win64/ue4ss/Mods/mods.txt and paste the lines from snmas-mods/mods.txt.add above the line "; Built-in keybinds"
-4. Optional, for more than 3 tracked quests: run python3 snmas-mods/QuestPak/apply-quest-pak.py <game folder that holds SNM2020>
+4. Optional, for more than 3 tracked quests. It replaces one game file and may cause quest marker bugs in co-op. Run python3 snmas-mods/QuestPak/apply-quest-pak.py <game folder that holds SNM2020>
    It builds SNM2020/Content/Paks/~mods/SNMAS_QuestLimit_P.pak from your own game files and stops if the game was updated.
 5. Linux only: in Steam, open the game's Properties and set Launch Options to:
    WINEDLLOVERRIDES="dwmapi=n,b" %command%

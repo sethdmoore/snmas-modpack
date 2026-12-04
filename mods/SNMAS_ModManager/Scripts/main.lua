@@ -1,12 +1,14 @@
 -- SNMAS_ModManager: a "Mods" button in the title screen's main menu, before Options. It opens a page that switches
--- the SNMAS mods on and off by rewriting ue4ss/Mods/mods.txt. UE4SS reads that file at startup, so a change
--- needs a restart. Buttons are polled, never bound with OnClicked:Add, which crashed the game.
+-- the SNMAS mods on and off by rewriting ue4ss/Mods/mods.txt, and the quest limit pak by renaming it to .pak.off.
+-- UE4SS reads mods.txt and the engine mounts paks at startup, so a change needs a restart. Buttons are polled,
+-- never bound with OnClicked:Add, which crashed the game.
 
 local C = require("SNMASCommon")
 local ROOT, Config, N = C.Init("ModManager")
 local UEHelpers = C.UEHelpers
 local ModsTxt = dofile(ROOT .. "/Scripts/modstxt.lua")
 local Update = dofile(ROOT .. "/Scripts/update.lua")
+local Pak = dofile(ROOT .. "/Scripts/pak.lua")
 local Radio = dofile(ROOT .. "/../shared/SNMASCommon/RadioRow.lua")
 local T = Radio.Toolkit(N, C)
 local MODS_FILE = ROOT .. "/../mods.txt"
@@ -20,6 +22,7 @@ local VISIBLE, COLLAPSED, SELF_HIT_TEST_INVISIBLE = 0, 1, 4
 local SHARED_PAGE = "ModManagerPage"
 local TEST_CLICK = "SNMAS.test.click" -- set by the dev-only test driver, see SNMAS_TestDriver
 local mods = ModsTxt.List(Config.Mods, Config.Hidden)
+local PAK_ENTRY = "QuestLimitPak"
 
 local function LoadClass(path, asset)
     local c = StaticFindObject(path)
@@ -162,8 +165,43 @@ end
 
 -- Mods page ------------------------------------------------------------------------------------------------
 
-local page = nil -- { host, back, rows = { { mod, box } }, note, state, baseline, escWasDown, backWasDown, menuButton }
-local baseline = {} -- the state of each mod when the game started, to know when a restart is due
+local page = nil -- { host, back, allOff, rows = { { mod, box } }, note, state, escWasDown, backWasDown, allOffWasDown, menuButton }
+local baseline = {} -- the state of each row when the game started, to know when a restart is due
+local pakFolder = nil
+
+-- The pak folder comes from the game directories UE4SS reports. The path relative to this mod is the fallback
+-- (Win64/ue4ss/Mods/<mod> up to the game folder), for a UE4SS that cannot report them.
+local function PakFolder()
+    if pakFolder then return pakFolder end
+    local ok, dirs = pcall(IterateGameDirectories)
+    pakFolder = ok and Pak.Folder(dirs) or nil
+    if not pakFolder then
+        pakFolder = ROOT .. "/../../../../../Content/Paks/~mods"
+        log("IterateGameDirectories gave no Paks/~mods folder, trying %s", pakFolder)
+    end
+    return pakFolder
+end
+
+local function ExistsFile(path)
+    local f = io.open(path, "rb")
+    if f then f:close() return true end
+    return false
+end
+
+-- The rows for this page: the listed mods that are present, then the quest limit pak if it is installed.
+local function PageEntries(text)
+    local out = {}
+    for _, m in ipairs(mods) do
+        if not m.file or ModsTxt.State(text, m.name) ~= nil or ExistsFile(ROOT .. "/../" .. m.file) then
+            out[#out + 1] = { name = m.name, label = (m.name:gsub("^SNMAS_", "")), text = m.text }
+        end
+    end
+    local pak = Pak.Find(PakFolder())
+    if pak then
+        out[#out + 1] = { name = PAK_ENTRY, label = Config.QuestPak.label, text = Config.QuestPak.text, pak = pak }
+    end
+    return out
+end
 
 local function NewWidget(className, host)
     local cls = StaticFindObject("/Script/UMG." .. className)
@@ -189,8 +227,8 @@ local function ClosePage()
 end
 
 local function RestartDue()
-    for _, m in ipairs(mods) do
-        if page.state[m.name] ~= baseline[m.name] then return true end
+    for _, r in ipairs(page.rows) do
+        if page.state[r.mod.name] ~= baseline[r.mod.name] then return true end
     end
     return false
 end
@@ -200,15 +238,47 @@ local function ShowNote(text)
     pcall(function() page.note:SetText(FText(text or "")) end)
 end
 
-local function OnChoice(mod, on)
+local function DrawBox(r, on)
+    pcall(function() r.box[N.CheckBoxSetChecked.name](r.box, on) end)
+end
+
+-- Switches one row. A failure puts the box back to the stored state, so the poll does not retry every tick.
+local function OnChoice(r, on)
     if not page then return end
+    local entry = r.mod
+    if entry.pak then
+        local ok, err = Pak.Set(entry.pak, on)
+        if not ok then
+            ShowNote("Could not rename the quest limit pak")
+            log("%s", tostring(err))
+            DrawBox(r, page.state[entry.name])
+            return
+        end
+        page.state[entry.name] = on
+        ShowNote(RestartDue() and Config.RestartNote or "")
+        log("%s set to %s", entry.pak.on, on and "ON" or "OFF")
+        return
+    end
     local text = ModsTxt.Read(MODS_FILE)
-    if not text then ShowNote("Could not read mods.txt") log("cannot read %s", MODS_FILE) return end
-    local ok, err = ModsTxt.Write(MODS_FILE, ModsTxt.Set(text, mod.name, on))
-    if not ok then ShowNote("Could not write mods.txt") log("%s", tostring(err)) return end
-    page.state[mod.name] = on
+    if not text then ShowNote("Could not read mods.txt") log("cannot read %s", MODS_FILE) DrawBox(r, page.state[entry.name]) return end
+    local ok, err = ModsTxt.Write(MODS_FILE, ModsTxt.Set(text, entry.name, on))
+    if not ok then ShowNote("Could not write mods.txt") log("%s", tostring(err)) DrawBox(r, page.state[entry.name]) return end
+    page.state[entry.name] = on
     ShowNote(RestartDue() and Config.RestartNote or "")
-    log("%s set to %s in mods.txt", mod.name, on and "ON" or "OFF")
+    log("%s set to %s in mods.txt", entry.name, on and "ON" or "OFF")
+end
+
+-- Switches every row off. The Mods page's own mod is not a row, so it stays on.
+local function AllOff()
+    if not page then return end
+    local changed = 0
+    for _, r in ipairs(page.rows) do
+        if page.state[r.mod.name] == true then
+            OnChoice(r, false)
+            if page.state[r.mod.name] == false then DrawBox(r, false) changed = changed + 1 end
+        end
+    end
+    log("all mods off: %d switched", changed)
 end
 
 local function OpenPage(menuButton)
@@ -227,7 +297,7 @@ local function OpenPage(menuButton)
     local tree = try(function() return host.WidgetTree end)
     local canvas = Valid(tree) and try(function() return StaticConstructObject(StaticFindObject("/Script/UMG.CanvasPanel"), tree) end)
     if not (Valid(canvas) and pcall(function() tree.RootWidget = canvas end)) then log("could not build the Mods page canvas") return end
-    local p = { host = host, rows = {}, state = {}, escWasDown = true, backWasDown = false, menuButton = menuButton }
+    local p = { host = host, rows = {}, state = {}, escWasDown = true, backWasDown = false, allOffWasDown = false, menuButton = menuButton }
     page = p
 
     local border, box = NewWidget("Border", host), NewWidget("VerticalBox", host)
@@ -243,15 +313,16 @@ local function OpenPage(menuButton)
     local title = MakeText(host, Config.PageTitle, 36)
     if title then pcall(function() box:AddChildToVerticalBox(title) end) end
 
-    for _, m in ipairs(mods) do
-        local on = ModsTxt.State(text, m.name) == true
+    for _, m in ipairs(PageEntries(text)) do
+        local on
+        if m.pak then on = m.pak.state else on = ModsTxt.State(text, m.name) == true end
         p.state[m.name] = on
         if baseline[m.name] == nil then baseline[m.name] = on end
         local row = Create(rowClass)
         local cb = row and NewWidget("CheckBox", host)
         local slotC = row and try(function() return row[N.SettingRowContent.name] end)
         if not (row and cb and Valid(slotC)) then ClosePage() log("could not build the row for %s", m.name) return end
-        T.SetRowLabel(row, (m.name:gsub("^SNMAS_", "")))
+        T.SetRowLabel(row, m.label)
         T.SetMinWidth(row, Config.RowMinWidth)
         if style then pcall(function() cb[N.CheckBoxStyle.name] = style end) end
         pcall(function() cb[N.CheckBoxSetChecked.name](cb, on) end)
@@ -263,6 +334,8 @@ local function OpenPage(menuButton)
     end
     p.note = MakeText(host, "", 22)
     if p.note then pcall(function() box:AddChildToVerticalBox(p.note) end) end
+    p.allOff = NewMenuButton(menuButton, Config.AllOffLabel)
+    if p.allOff then pcall(function() box:AddChildToVerticalBox(p.allOff) end) end
     p.back = NewMenuButton(menuButton, Config.BackLabel)
     if p.back then pcall(function() box:AddChildToVerticalBox(p.back) end) end
     pcall(function() host:AddToViewport(100) end)
@@ -284,7 +357,7 @@ local function PollRow(p, r)
         checked = not checked
         pcall(function() cb[N.CheckBoxSetChecked.name](cb, checked) end)
     end
-    if checked ~= p.state[r.mod.name] then OnChoice(r.mod, checked) end
+    if checked ~= p.state[r.mod.name] then OnChoice(r, checked) end
 end
 
 local function PollPage()
@@ -293,8 +366,10 @@ local function PollPage()
     for _, r in ipairs(p.rows) do PollRow(p, r) end
     local esc = C.KeyDown(UEHelpers.GetPlayerController(), "Escape")
     local backDown = p.back and ButtonDown(p.back) or false
+    local allOffDown = p.allOff and ButtonDown(p.allOff) or false
     if (p.escWasDown == false and esc) or (p.backWasDown and not backDown) then ClosePage() return end
-    p.escWasDown, p.backWasDown = esc, backDown
+    if p.allOffWasDown and not allOffDown then AllOff() end
+    p.escWasDown, p.backWasDown, p.allOffWasDown = esc, backDown, allOffDown
 end
 
 local function Poll()

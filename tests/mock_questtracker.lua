@@ -782,6 +782,31 @@ do
     local fixed = MakeZone(false)
     h.post({ get = function() return fixed end }) runDelayed()
     check("an array that cannot grow is left alone", #fixed.ms == 3 and fixed.inits == 0)
+
+    -- Without the quest limit pak the game tracks at most 3 quests. The mod must add nothing then.
+    SetLog({ { "D1", true }, { "D2", true }, { "D3", true }, { "D4", false }, { "D5", false } })
+    local tracker3 = Tracker("QuestTracker_C /Engine/Transient.GameEngine_0:BP_GameInstance_C_0.UI_Player_C_4.WidgetTree.QuestTracker")
+    notify.f(tracker3)
+    local zone3 = MakeZone(true)
+    local createdBefore, logsBefore = created, #logs
+    GameInitTracker(tracker3) runDelayed() runDelayed()
+    h.post({ get = function() return zone3 end }) runDelayed() runDelayed()
+    local problems = 0
+    for i = logsBefore + 1, #logs do
+        if logs[i]:find("error", 1, true) or logs[i]:find("failed", 1, true) or logs[i]:find("could not", 1, true) then problems = problems + 1 end
+    end
+    local visible3 = 0
+    for _, c in ipairs(tracker3.children) do if c.vis == 0 and c.QuestID then visible3 = visible3 + 1 end end
+    local _, _, _, hint3 = layoutOf(tracker3)
+    check("3 tracked: all three show once, in log order", shownIds(tracker3) == "D1,D2,D3")
+    check("3 tracked: no extra entry is created or left empty", created == createdBefore and #extrasOf(tracker3) == 0 and visible3 == 3)
+    check("3 tracked: the hint stays hidden", hint3 and hint3.vis == 1)
+    check("3 tracked: the zone map keeps its 3 markers and circles", #zone3.ms == 3 and #zone3.cs == 3 and zone3.inits == 0)
+    check("3 tracked: nothing is logged as an error", problems == 0)
+    SetLog({ { "D1", true } })
+    GameInitTracker(tracker3) runDelayed() runDelayed()
+    h.post({ get = function() return zone3 end }) runDelayed() runDelayed()
+    check("1 tracked: one entry, still no extras or map growth", shownIds(tracker3) == "D1" and #extrasOf(tracker3) == 0 and #zone3.ms == 3)
 end
 
 print = realPrint

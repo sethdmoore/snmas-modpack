@@ -38,9 +38,9 @@ The folder map is in [AGENTS.md](AGENTS.md#where-things-are).
 - `just install-dev` links the repo's mods and the quest pak into the game, for hot reload. It needs UE4SS already installed in the game, and the game closed. It never replaces a real file or folder.
 - `just uninstall-dev` removes those links and their lines in `mods.txt`. It removes only links that point into this repo. The game must be closed.
 - With `EnableAutoReloadingLuaMods = 1` in `UE4SS-settings.ini`, a mod reloads in game when its `Scripts` folder changes.
-- `just dist` builds `dist/snmas-mods-<version>.zip`. It runs lint, test and verify first. It needs `native/SNMAS_Native/dlls/main.dll`, so run `just native` before it.
+- `just dist` builds `dist/snmas-mods-<version>.zip`. It runs lint, test and verify first. It builds the quest pak first with `just pak`. It needs `native/SNMAS_Native/dlls/main.dll`, so run `just native` before it.
   - `UE4SS_ZIP` bundles the UE4SS zip.
-  - `QUEST_PAK=1` bundles the quest delta.
+  - It bundles the quest delta, which the installers offer as an opt-in. `QUEST_PAK=0` leaves it out.
   - `MODS=SNMAS_Perf,SNMAS_LoadoutScroll` ships only the mods listed.
 - `just pak` builds the quest limit pak from your own game files. It runs verify first. It stays on your machine.
 - `just native` builds `native/SNMAS_Native/dlls/main.dll` with the pinned zig, and writes `SHA256SUMS` next to it.
@@ -58,7 +58,7 @@ The folder map is in [AGENTS.md](AGENTS.md#where-things-are).
 - `PYTHON` is the interpreter for `just verify`. The default is `python3`.
 - `REPAK` is the repak binary. The default is `repak`.
 - `UE4SS_ZIP` is the UE4SS zip that `just dist` bundles. Its sha256 must match the official release, see the README License section.
-- `QUEST_PAK` set to `1` makes `just dist` bundle the quest delta.
+- `QUEST_PAK` set to `0` makes `just dist` leave the quest delta out.
 - `MODS` is a comma list of the mods that `just dist` ships.
 - `ZIG_ALLOW_ANY` set to `1` skips the zig version check. The hashes then differ from the CI build.
 
@@ -72,7 +72,7 @@ The folder map is in [AGENTS.md](AGENTS.md#where-things-are).
 - Third-party code ships with its license text and a source link. UE4SS is one example, see the README License section.
 - No game assets and no Unreal Engine source go in the repo.
   - `just pak` builds the quest pak from your own game files, and it never ships.
-  - `QUEST_PAK=1` ships a delta instead, which holds no game bytes.
+  - `just dist` ships a delta instead, which holds no game bytes.
 - Tests must pass before a pull request. Run `just test`.
 
 ## Pull requests

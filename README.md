@@ -35,6 +35,9 @@ Interface scale for large monitors, from a slider in Options, Video.
 
 Track more than 3 quests at once. Past 6, the tracker scrolls with `[` and `]` by default. Rebind them in Options, Input.
 
+- Tracking more than 3 needs the quest limit patch, an optional file that installs switched off. Switch it on in the Mods page. `INSTALL.txt` says what it changes.
+- Without the patch, the tracker shows the game's 3 quests, with the quest colors and the scrolling ready for more.
+
 ![Six tracked quests](docs/clips/questtracker-6.webp)
 
 ![Scrolling tracker](docs/clips/questtracker-scroll.webp)
@@ -45,7 +48,13 @@ A repeatable camera flyover that measures frame rate. It may show places you hav
 
 ### Mod manager
 
-A Mods button in the title screen's main menu. It switches mods on and off, and the change applies after a restart. Not in a release yet, because it has not been tested in game.
+A Mods button in the title screen's main menu. It switches every part of the pack on and off, and the change applies after a restart. Not in a release yet, because it has not been tested in game.
+
+- The installers install everything, with the quest limit patch switched off. This page is the only place to switch parts on or off.
+- One row for each mod, one for `SNMAS_Native` (the update check), and one for the quest limit patch when its file is installed.
+- The quest limit patch row renames `SNMAS_QuestLimit_P.pak` to `SNMAS_QuestLimit_P.pak.off` and back.
+- "All mods off" switches every row off, the patch included, and keeps the Mods page itself on so you can switch rows back.
+- If the game misbehaves, press "All mods off", restart, and see whether it still does.
 
 ### Diagnostics
 
@@ -76,13 +85,14 @@ Helpers the mods share.
 ## Install on Linux
 
 - Use the same zip as on Windows. Extract it, close the game, and run `bash install.sh` in the extracted folder.
-- It finds the game through Steam's library folders, copies the mods, keeps the lines you set in `mods.txt`, and builds the quest limit pak from your own game files when the zip has the delta.
+- It finds the game through Steam's library folders, copies the mods, keeps the lines you set in `mods.txt`, and builds the quest limit pak from your own game files, switched off.
 - It never edits Steam's files. It prints the launch option for you to set in the game's Properties: `WINEDLLOVERRIDES="dwmapi=n,b" %command%`
 - If `install.sh` does not work, follow `INSTALL.txt` (it ships in the zip) by hand.
 
 ## Turn a mod off
 
-- Open `SNM2020/Binaries/Win64/ue4ss/Mods/mods.txt`.
+- In the game: Mods in the title screen's main menu, then the checkbox of the mod or "All mods off". Restart the game.
+- By hand: open `SNM2020/Binaries/Win64/ue4ss/Mods/mods.txt`.
 - Change `SNMAS_Perf : 1` to `SNMAS_Perf : 0`, then restart the game.
 
 ## Uninstall

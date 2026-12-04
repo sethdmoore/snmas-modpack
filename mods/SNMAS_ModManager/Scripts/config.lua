@@ -8,12 +8,22 @@ return {
         { name = "SNMAS_LoadoutScroll", text = "Scroll the mouse wheel to switch loadouts." },
         { name = "SNMAS_LoadoutWheel", text = "Hold G for a wheel of loadouts, and pick an icon for each." },
         { name = "SNMAS_Benchmark", text = "Repeatable camera flyover that measures frame rate." },
+        -- A row with a file is listed only when mods.txt names the mod or the file exists, because a zip can ship without it.
+        -- The file is relative to the Mods folder.
+        { name = "SNMAS_Native", text = "Checks for mod pack updates. Switch it off to rule out native code.", file = "SNMAS_Native/dlls/main.dll" },
+    },
+    -- The quest limit pak is not a mod. Its row appears when the pak or its .off copy is in Content/Paks/~mods.
+    QuestPak = {
+        label = "Quest limit patch (more than 3 tracked quests)",
+        text = "Off after install. See INSTALL.txt.",
     },
     -- Mods that are never listed, even if they appear in the table above.
     Hidden = { "SNMAS_TestDriver", "SNMAS_ModManager" },
 
     MenuButtonLabel = "MODS",
     BackLabel = "BACK",
+    AllOffLabel = "ALL MODS OFF",
+    -- The Mods page and this mod stay on, so the player can switch things back.
     PageTitle = "MODS",
     RestartNote = "Restart the game to apply",
 
