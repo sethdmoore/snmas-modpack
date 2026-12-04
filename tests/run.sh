@@ -6,6 +6,8 @@ LUA=${LUA:-lua5.4}
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 cp -r "$REPO/mods" "$REPO/tests" "$TMP/"
+# A local config.user.lua would override the settings that the mock scenarios set.
+find "$TMP/mods" -name config.user.lua -delete
 
 fail=0
 check() {
