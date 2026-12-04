@@ -13,8 +13,10 @@ tools/local.env
 docs/clips/*.mp4
 mods/SNMAS_TestDriver/cmd.txt
 mods/SNMAS_TestDriver/result.txt
+mods/SNMAS_TestDriver/spots.txt
 native/SNMAS_Native/dlls/
 mods/SNMAS_LoadoutWheel/loadout-icons.txt
 mods/SNMAS_ProfilerOverlay/stats.txt
 mods/SNMAS_ProfilerOverlay/stats.tmp
 mods/SNMAS_ProfilerOverlay/profile.on
+mods/SNMAS_LoadoutScroll/bindings.txt

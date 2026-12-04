@@ -355,6 +355,47 @@ function handlers.pressbtn(_, w)
     if not ok and b.cls == "UI_Button_C" then ok, err = pcall(function() b.obj.Button.OnPressed:Broadcast() end) end
     return ok and ("ok " .. b.cls .. " " .. b.name) or ("error " .. tostring(err))
 end
+-- frames: the number of rendered game-thread frames since the driver loaded. Two reads and the wall clock between them
+-- give the FPS with no other mod switched on. Counts one per game-thread frame of the engine.
+local frameCount = 0
+pcall(function() LoopInGameThreadAfterFrames(1, function() frameCount = frameCount + 1 end) end)
+function handlers.frames() return tostring(frameCount) end
+-- spot <name>: teleports the player pawn to the saved spot and sets the control rotation. spots.txt in the mod folder
+-- holds one line per spot: name x y z pitch yaw roll. spot save <name> appends the current place.
+local SPOTS_FILE = ROOT .. "/spots.txt"
+function handlers.spot(_, w)
+    local pc = PC()
+    local pawn = pc and try(function() return pc:K2_GetPawn() end)
+    if not (pawn and pawn:IsValid()) then return "no pawn" end
+    if w[1] == "save" and w[2] then
+        local l, r = pawn:K2_GetActorLocation(), pc:GetControlRotation()
+        local f = io.open(SPOTS_FILE, "a")
+        if not f then return "cannot write spots.txt" end
+        f:write(string.format("%s %.2f %.2f %.2f %.2f %.2f %.2f\n", w[2], l.X, l.Y, l.Z, r.Pitch, r.Yaw, r.Roll))
+        f:close()
+        return "saved " .. w[2]
+    end
+    local f = io.open(SPOTS_FILE, "r")
+    if not f then return "no spots.txt" end
+    local v
+    for line in f:lines() do
+        local n, rest = line:match("^(%S+)%s+(.+)$")
+        if n == w[1] then v = {} for x in rest:gmatch("%S+") do v[#v + 1] = tonumber(x) end end
+    end
+    f:close()
+    if not (v and #v == 6) then return "no spot " .. tostring(w[1]) end
+    pawn:K2_SetActorLocation({ X = v[1], Y = v[2], Z = v[3] }, false, {}, true)
+    pc:SetControlRotation({ Pitch = v[4], Yaw = v[5], Roll = v[6] })
+    return "ok"
+end
+-- npccull on|off|stats: freezes every NPC the camera cannot see, see npccull.lua.
+local cull
+function handlers.npccull(_, w)
+    if w[1] == "reload" then if cull then cull.Set(false) end cull = nil w[1] = "stats" end
+    cull = cull or dofile(ROOT .. "/Scripts/npccull.lua").New(log, try)
+    if w[1] == "on" then cull.Set(true) elseif w[1] == "off" then cull.Set(false) elseif w[1] ~= "stats" then return "usage: npccull on|off|stats" end
+    return cull.Stats()
+end
 function handlers.wait(_, w) return { wait = math.ceil((tonumber(w[1]) or 0) / Config.PollMs) } end
 
 local run -- the batch being executed
