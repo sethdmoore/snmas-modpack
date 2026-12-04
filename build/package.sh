@@ -115,6 +115,7 @@ while IFS= read -r line; do
         SNMAS_LoadoutWheel) d="A radial loadout wheel and loadout icons in the inventory." ;;
         SNMAS_UIScale) d="No keys. Scales the interface for large monitors." ;;
         SNMAS_QuestTracker) d="[ and ] scroll the quest tracker when it holds many quests. Rebind them in Options > Input." ;;
+        SNMAS_SkipStartup) d="No keys. Presses Continue on the news popup at startup. Set NewsPopup = false in its config.user.lua to see it." ;;
         SNMAS_Benchmark) d="End starts a camera flyover that measures frame rate." ;;
         SNMAS_ModManager) d="A Mods button in the title screen's main menu switches mods on or off." ;;
         SNMAS_Native) d="Runs the mod pack update check at game start. Its profiler hooks are off." ;;

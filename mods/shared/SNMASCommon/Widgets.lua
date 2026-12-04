@@ -197,5 +197,49 @@ function W.NewWidget(className, host)
     return Valid(w) and w or nil
 end
 
+-- Runs fn(widget) once for every live widget of a class: the ones that exist now, and each new one after delayMs.
+-- The class is loaded first, because NotifyOnNewObject needs it to exist. Returns false when the class cannot be
+-- found yet, so the caller can try again from a map load. Event driven, no polling. A new widget is only a
+-- constructed object at the hook, so fn runs after the delay, only if the widget is still alive, and waits
+-- (at most 10 times 250 ms) while the game has not put the widget on screen.
+function W.OnLive(classPath, delayMs, fn)
+    local cls = C.LoadObject(classPath, nil, false, true)
+    if not cls then return false end
+    local function run(w, tries)
+        if not (Valid(w) and W.IsLive(w)) then return end
+        local shown = try(function() return w:IsInViewport() end)
+        if shown == false and tries < 10 then
+            ExecuteInGameThreadWithDelay(250, function() run(w, tries + 1) end)
+            return
+        end
+        C.Guard(fn, "OnLive")(w)
+    end
+    for _, w in ipairs(FindAllOf(Name(cls)) or {}) do run(w, 10) end
+    NotifyOnNewObject(classPath, function(w)
+        -- May run outside the game thread, so only schedule here.
+        ExecuteInGameThreadWithDelay(delayMs, function() run(w, 0) end)
+    end)
+    return true
+end
+
+-- Presses the menu button inside host whose label or name contains text, case blind, through the same path the
+-- TestDriver's pressbtn takes. Menu buttons are UI_Button_C wrappers. UE4SS cannot read the wrapper's OnClicked
+-- dispatcher on some builds, but its inner Button OnPressed runs it. Returns true when a press went through.
+function W.PressButton(host, text)
+    local hostPath = (try(function() return host:GetFullName() end) or ""):match(" (.+)$")
+    if not hostPath then return false end
+    local q = text:lower()
+    for _, b in ipairs(try(FindAllOf, "UI_Button_C") or {}) do
+        local full = try(function() return b:GetFullName() end) or ""
+        local label = try(function() return b.BTNText:GetText():ToString() end) or ""
+        if Valid(b) and full:find(hostPath, 1, true) and not full:find("Default__", 1, true)
+            and (label:lower():find(q, 1, true) or full:lower():find(q, 1, true)) then
+            if pcall(function() b.OnClicked:Broadcast() end) then return true end
+            return pcall(function() b.Button.OnPressed:Broadcast() end)
+        end
+    end
+    return false
+end
+
 return W
 end

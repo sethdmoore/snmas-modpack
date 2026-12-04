@@ -161,6 +161,7 @@ other "SNMAS_Benchmark mock" tests/mock_benchmark.lua
 other "SNMASCommon key binding mock" tests/mock_keybinds.lua
 other "SNMAS_QuestTracker mock" tests/mock_questtracker.lua mods/SNMAS_QuestTracker/Scripts/main.lua
 other "SNMAS_LoadoutScroll mock" tests/mock_loadoutscroll.lua mods/SNMAS_LoadoutScroll/Scripts/main.lua
+other "SNMAS_SkipStartup mock" tests/mock_skipstartup.lua
 other "SNMASCommon widget mock" tests/mock_widgets.lua
 other "SNMAS_ProfilerOverlay mock" tests/mock_profileroverlay.lua
 other "SNMAS_Perf NPC route simulation mock" tests/mock_npcsim.lua

@@ -28,9 +28,10 @@ Mods. Each mod's `Scripts/` holds `main.lua` (code), `config.lua` (settings with
 - `mods/SNMAS_Perf/`: F9 performance switches. Extra: `npcsim` (NPC route simulation).
 - `mods/SNMAS_ProfilerOverlay/`: on-screen frame and cost overlay. `main.lua` only.
 - `mods/SNMAS_QuestTracker/`: tracker scaling and more quests. `pak/` builds the 3-quest limit pak. `main.lua` holds the shared table `S` and the wiring. Extra: `tracker` (scale, quest log read), `layout` (scroll area, hint), `colors`, `fill` (extra entries, log watch), `zonemap`, `probe`, `scrollkeys` (keys, Input rows).
+- `mods/SNMAS_SkipStartup/`: presses Continue on the news popup at startup. `main.lua` only.
 - `mods/SNMAS_TestDriver/`: dev only, runs `cmd.txt` input, never ships. Extra: `parse`, `levelwatch`, `loadtimer`.
 - `mods/SNMAS_UIScale/`: PageUp and PageDown scale the game UI. `main.lua` holds the shared state `S`, apply, keys and startup. Extra: `hud` (HUD anchor fix), `settingsrow` (the Options slider row).
-- `mods/shared/SNMASCommon/`: shared helpers. `SNMASCommon.lua`, `Keys.lua` (key binds), `RadioRow.lua` (settings rows), `Widgets.lua` (widget tree helpers), `names.lua`.
+- `mods/shared/SNMASCommon/`: shared helpers. `SNMASCommon.lua`, `Keys.lua` (key binds), `RadioRow.lua` (settings rows), `Widgets.lua` (widget tree helpers, `OnLive` and `PressButton` for startup screens), `names.lua`.
 
 Tests:
 
@@ -45,6 +46,7 @@ Tests:
 - `tests/mock_npcsim.lua`: SNMAS_Perf NPC route simulation.
 - `tests/mock_profileroverlay.lua`: SNMAS_ProfilerOverlay.
 - `tests/mock_questtracker.lua`: SNMAS_QuestTracker.
+- `tests/mock_skipstartup.lua`: SNMAS_SkipStartup.
 - `tests/mock_testdriver.lua`: SNMAS_TestDriver.
 - `tests/mock_uiscale.lua`: SNMAS_UIScale.
 - `tests/mock_widgets.lua`: the shared widget helpers and basics.
@@ -55,7 +57,7 @@ Tools:
 
 - `tools/game.sh`: status, launch, quit and watch for the game. Watch reports the first crash.
 - `tools/drive.sh`: sends commands to SNMAS_TestDriver, then screenshots the game.
-- `tools/continue.sh`: goes from the title screen into the world.
+- `tools/continue.sh`: goes from the title screen into the world. Its news popup click is harmless when SNMAS_SkipStartup already closed the popup.
 - `tools/coop.sh`: fakes a second local player for co-op tests.
 - `tools/clip.sh`: records a README demo clip.
 - `tools/dev-install.sh`: links the mods into the game for hot reload.

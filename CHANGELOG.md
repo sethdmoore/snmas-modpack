@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New mod SNMAS_SkipStartup, on by default: it presses Continue on the news popup (which holds the photosensitivity warning) when the game starts, by pressing the popup's own Continue button. Switch it off on the Mods page, or set `NewsPopup = false` in its `config.user.lua`.
 - UI scale: now uses the shared SNMASCommon library like the other mods, so it needs the `shared` folder next to it (the zip includes it). It also reads `config.user.lua`.
 - The zip carries the quest limit patch again. The installers install every part, with the patch switched off (`SNMAS_QuestLimit_P.pak.off`), and ask no question about it. `docs/INSTALL.txt` says what it changes and what to watch for. This replaces the 0.1.5-beta.2 note that the zip leaves it out.
 - The Mods page switches every part of the pack, not only the Lua mods. It has rows for `SNMAS_Native` and for the quest limit patch (it renames `SNMAS_QuestLimit_P.pak` to `.pak.off` and back), and an "All mods off" button that switches every row off and keeps the Mods page on. A restart applies each change.
