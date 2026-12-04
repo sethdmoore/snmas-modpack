@@ -145,7 +145,7 @@ windows-cmd out="build.cmd":
     if exist "%OUT%" rmdir /s /q "%OUT%"
     mkdir "%OUT%" || exit /b 1
     pushd native
-    zig cc -target x86_64-windows-gnu -O2 -g0 -shared -Wall -Wextra -Werror=date-time -fms-extensions -fno-ident -o SNMAS_Native\dlls\main.dll SNMAS_Native\src\main.c SNMAS_Native\src\profiler.c SNMAS_Native\src\update.c -lwinhttp
+    zig cc -target x86_64-windows-gnu -O2 -g0 -shared -Wall -Wextra -Werror=date-time -fms-extensions -fno-ident -o SNMAS_Native\dlls\main.dll SNMAS_Native\src\main.c SNMAS_Native\src\profiler.c SNMAS_Native\src\bridge.c SNMAS_Native\src\loops.c SNMAS_Native\src\update.c -lwinhttp
     set "RC=%errorlevel%"
     popd
     if not "%RC%"=="0" exit /b %RC%

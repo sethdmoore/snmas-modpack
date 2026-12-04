@@ -1,0 +1,163 @@
+// Direct calls between this DLL and the Lua mods. UE4SS gives a C++ mod an on_lua_start event for every Lua mod,
+// before that mod's main.lua runs. There we register the SNMAS_* functions in the mod's Lua state and run
+// callbacks.lua, which times every callback the mod registers.
+//
+// The Lua class is called through its exports, which were built by MSVC. A C++ member function takes this in rcx.
+// A class bigger than 8 bytes is passed by pointer to a copy. One returned in memory takes its buffer pointer in rdx,
+// after this. Both were checked against UE4SS.dll (get_string stores through rdx, set_number jumps to lua_pushnumber).
+// The std::string passed to register_function is built by hand in the MSVC release layout.
+#include <stdio.h>
+#include <string.h>
+#include <wchar.h>
+#include "snmas.h"
+
+typedef struct { const wchar_t *data; size_t size; } CStringView;
+typedef struct { const char *data; size_t size; } StrView;
+typedef struct { union { char buf[16]; char *ptr; } u; size_t size, cap; } MsString;
+typedef int (*LuaFn)(const void *lua);
+
+typedef void (*OnLuaStartFn)(void *self, const CStringView *mod, void *lua, void *main_lua, void *async_lua, void *hook_lua);
+typedef void (*RegisterOnLuaStartFn)(void *self, OnLuaStartFn cb);
+typedef void (*RegisterFunctionFn)(const void *lua, const MsString *name, const LuaFn *fn);
+typedef void (*ExecuteStringFn)(const void *lua, const StrView *code);
+typedef void (*SetNumberFn)(const void *lua, double v);
+typedef void (*SetBoolFn)(const void *lua, unsigned char v);
+typedef void (*SetStringFn)(const void *lua, const char *s, size_t len);
+typedef unsigned char (*GetBoolFn)(const void *lua, int index);
+typedef double (*GetNumberFn)(const void *lua, int index);
+typedef StrView *(*GetStringFn)(const void *lua, StrView *ret, int index);
+
+static RegisterFunctionFn g_register_function;
+static ExecuteStringFn g_execute_string;
+static SetNumberFn g_set_number;
+static SetBoolFn g_set_bool;
+static SetStringFn g_set_string;
+static GetBoolFn g_get_bool;
+static GetNumberFn g_get_number;
+static GetStringFn g_get_string;
+static LARGE_INTEGER g_freq;
+
+static const char kCallbacks[] = {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+#embed "callbacks.lua"
+#pragma clang diagnostic pop
+    , 0
+};
+
+#define STATS_MAX 12288
+
+static int LuaNow(const void *lua)
+{
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    g_set_number(lua, (double)t.QuadPart * 1e6 / (double)g_freq.QuadPart);
+    return 1;
+}
+
+static int LuaIsProfiling(const void *lua)
+{
+    g_set_bool(lua, (unsigned char)Prof_Active());
+    return 1;
+}
+
+static int LuaSetProfiling(const void *lua)
+{
+    unsigned char on = g_get_bool(lua, 1);
+    g_set_bool(lua, (unsigned char)Prof_SetProfiling(on));
+    return 1;
+}
+
+static int LuaProfilerStats(const void *lua)
+{
+    static char buf[STATS_MAX];
+    size_t n = Prof_CopyStats(buf, sizeof buf);
+    g_set_string(lua, buf, n);
+    return 1;
+}
+
+static int LuaReportLoop(const void *lua)
+{
+    StrView k = { 0 };
+    g_get_string(lua, &k, 1);
+    char key[LOOP_KEY];
+    size_t n = k.data ? k.size : 0;
+    if (n >= sizeof key) n = sizeof key - 1;
+    if (n) memcpy(key, k.data, n);
+    key[n] = 0;
+    double us = g_get_number(lua, 1);
+    double calls = g_get_number(lua, 1);
+    Loop_Report(key, us, calls);
+    return 0;
+}
+
+// A name over 15 characters points at the literal, which register_function reads and never frees or writes.
+static void Register(const void *lua, const char *name, LuaFn fn)
+{
+    MsString s;
+    size_t n = strlen(name);
+    memset(&s, 0, sizeof s);
+    if (n <= 15) { memcpy(s.u.buf, name, n + 1); s.cap = 15; }
+    else { s.u.ptr = (char *)name; s.cap = n; }
+    s.size = n;
+    g_register_function(lua, &s, &fn);
+}
+
+// Escapes the name as the inside of a Lua double quoted string.
+static void Quote(char *out, size_t cap, const char *in)
+{
+    size_t o = 0;
+    for (; *in && o + 5 < cap; in++) {
+        unsigned char c = (unsigned char)*in;
+        if (c == '"' || c == '\\') { out[o++] = '\\'; out[o++] = (char)c; }
+        else if (c < 32) o += (size_t)snprintf(out + o, cap - o, "\\%03d", c);
+        else out[o++] = (char)c;
+    }
+    out[o] = 0;
+}
+
+static void OnLuaStart(void *self, const CStringView *mod, void *lua, void *main_lua, void *async_lua, void *hook_lua)
+{
+    (void)self; (void)main_lua; (void)async_lua; (void)hook_lua;
+    char name[256] = "", quoted[1100], head[1200];
+    if (mod && mod->data) WideCharToMultiByte(CP_UTF8, 0, mod->data, (int)mod->size, name, sizeof name - 1, NULL, NULL);
+    Quote(quoted, sizeof quoted, name);
+    char code[sizeof head + sizeof kCallbacks];
+    int n = snprintf(head, sizeof head, "local SNMAS_MOD = \"%s\"\n", quoted);
+    memcpy(code, head, (size_t)n);
+    memcpy(code + n, kCallbacks, sizeof kCallbacks);
+    StrView sv = { code, (size_t)n + sizeof kCallbacks - 1 };
+    __try {
+        Register(lua, "SNMAS_Now", LuaNow);
+        Register(lua, "SNMAS_IsProfiling", LuaIsProfiling);
+        Register(lua, "SNMAS_SetProfiling", LuaSetProfiling);
+        Register(lua, "SNMAS_ProfilerStats", LuaProfilerStats);
+        Register(lua, "SNMAS_ReportLoop", LuaReportLoop);
+        g_execute_string(lua, &sv);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(L"[SNMAS_Native] lua bridge failed for mod %hs, code %lx", name, (unsigned long)GetExceptionCode());
+    }
+}
+
+int Bridge_Install(HMODULE ue4ss, void *mod_object)
+{
+    RegisterOnLuaStartFn reg = (RegisterOnLuaStartFn)GetProcAddress(ue4ss,
+        "?register_on_lua_start@CppUserModBase@RC@@IEAAXP6AXPEAV12@UCStringView@2@AEAVLua@LuaMadeSimple@2@22PEAV452@@Z@Z");
+    g_register_function = (RegisterFunctionFn)GetProcAddress(ue4ss,
+        "?register_function@Lua@LuaMadeSimple@RC@@QEBAXAEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AEBQ6AHAEBV123@@Z@Z");
+    g_execute_string = (ExecuteStringFn)GetProcAddress(ue4ss,
+        "?execute_string@Lua@LuaMadeSimple@RC@@QEBAXV?$basic_string_view@DU?$char_traits@D@std@@@std@@@Z");
+    g_set_number = (SetNumberFn)GetProcAddress(ue4ss, "?set_number@Lua@LuaMadeSimple@RC@@QEBAXN@Z");
+    g_set_bool = (SetBoolFn)GetProcAddress(ue4ss, "?set_bool@Lua@LuaMadeSimple@RC@@QEBAX_N@Z");
+    g_set_string = (SetStringFn)GetProcAddress(ue4ss, "?set_string@Lua@LuaMadeSimple@RC@@QEBAXPEBD_K@Z");
+    g_get_bool = (GetBoolFn)GetProcAddress(ue4ss, "?get_bool@Lua@LuaMadeSimple@RC@@QEBA_NH@Z");
+    g_get_number = (GetNumberFn)GetProcAddress(ue4ss, "?get_number@Lua@LuaMadeSimple@RC@@QEBANH@Z");
+    g_get_string = (GetStringFn)GetProcAddress(ue4ss,
+        "?get_string@Lua@LuaMadeSimple@RC@@QEBA?AV?$basic_string_view@DU?$char_traits@D@std@@@std@@H@Z");
+    if (!reg || !g_register_function || !g_execute_string || !g_set_number || !g_set_bool || !g_set_string || !g_get_bool ||
+        !g_get_number || !g_get_string)
+        return 0;
+    QueryPerformanceFrequency(&g_freq);
+    reg(mod_object, OnLuaStart);
+    return 1;
+}

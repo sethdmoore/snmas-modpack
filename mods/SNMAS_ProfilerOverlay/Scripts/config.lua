@@ -16,14 +16,16 @@ return {
     FontSize = 14,
     Padding = 8,
 
-    -- How often the overlay reads stats.txt and redraws.
+    -- How often the overlay reads the native stats and redraws.
     UpdateMs = 1000,
     -- Rows of the cost table, at most 8 because SNMAS_Native writes the top 8.
     Rows = 8,
     -- Longest name shown. A longer name keeps its end.
     NameChars = 38,
-    -- The overlay shows a notice when stats.txt has not changed for this many updates.
+    -- The overlay shows a notice when the stats have not changed for this many updates.
     StaleUpdates = 3,
+    -- Rows of the Lua callback table, at most 8 because SNMAS_Native sends the top 8.
+    LoopRows = 5,
 
     -- Count the NPCs that tick and that were drawn recently. FindAllOf makes a Lua table per object, so a cap keeps the
     -- cost bounded. The overlay's own cost is shown.

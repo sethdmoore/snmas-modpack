@@ -1,8 +1,9 @@
 -- SNMAS_ProfilerOverlay: a small overlay in a screen corner with the frame rate, the engine's game, render and GPU
 -- times, the most expensive game functions and the NPC counts that explain slow towns. SNMAS_Native does the timing.
--- Channel: the overlay creates profile.on while it is shown, and SNMAS_Native writes stats.txt once a second.
--- A file needs no shared memory between the C module and Lua, survives either side crashing and costs one small
--- read per second. The native hooks time nothing until profile.on exists. See native.cfg, overlay = 1.
+-- Channel: SNMAS_Native registers SNMAS_SetProfiling and SNMAS_ProfilerStats in every Lua state, so the overlay turns
+-- the native hooks on and reads the numbers with direct calls. The hooks time nothing until profiling is on.
+-- Fallback for an older SNMAS_Native without those functions: the overlay creates profile.on while it is shown and
+-- SNMAS_Native writes stats.txt once a second. See native.cfg, overlay = 1.
 local C = require("SNMASCommon")
 local ROOT, Config, N = C.Init("SNMAS_ProfilerOverlay")
 local UEHelpers, log, try = C.UEHelpers, C.log, C.try
@@ -15,14 +16,19 @@ local function Valid(o) return o ~= nil and try(function() return o:IsValid() en
 
 -- stats.txt ------------------------------------------------------------------------------------------------------
 
--- Returns { numbers by key, rows = { { kind, name, ms, calls } } }, or nil when the file is missing or half written.
+-- The same text comes from SNMAS_ProfilerStats and from stats.txt.
+-- Returns { numbers by key, rows = { { kind, name, ms, calls } }, loops = { { name, ms, calls } } }, or nil when the
+-- text is missing or half written.
 local function ParseStats(text)
     if not text or not text:find("^v=1\n") then return nil end
-    local s = { rows = {} }
+    local s = { rows = {}, loops = {} }
     for line in text:gmatch("[^\n]+") do
         local kind, name, ms, calls = line:match("^row\t([^\t]*)\t([^\t]*)\t([%d.]+)\t([%d.]+)$")
+        local lname, lms, lcalls = line:match("^loop\t([^\t]*)\t([%d.]+)\t([%d.]+)$")
         if kind then
             s.rows[#s.rows + 1] = { kind = kind, name = name, ms = tonumber(ms), calls = tonumber(calls) }
+        elseif lname then
+            s.loops[#s.loops + 1] = { name = lname, ms = tonumber(lms), calls = tonumber(lcalls) }
         else
             local k, v = line:match("^([%w_]+)=(.*)$")
             if k then s[k] = k == "hooks" and v or tonumber(v) or v end
@@ -39,8 +45,22 @@ local function ReadFile(path)
     return t
 end
 
+local function HasBridge()
+    return type(SNMAS_SetProfiling) == "function" and type(SNMAS_ProfilerStats) == "function"
+end
+
+local function ReadStats()
+    if HasBridge() then
+        local ok, text = pcall(SNMAS_ProfilerStats)
+        return ok and text ~= "" and text or nil
+    end
+    return ReadFile(STATS_FILE)
+end
+
 local function SetFlag(on)
-    if on then
+    if HasBridge() and pcall(SNMAS_SetProfiling, on) then
+        if not on then os.remove(FLAG_FILE) end
+    elseif on then
         local f = io.open(FLAG_FILE, "w")
         if f then f:write("1") f:close() end
     else
@@ -91,7 +111,16 @@ local function Columns(s)
             ms[#ms + 1] = string.format("%.2f", r.ms)
             calls[#calls + 1] = string.format("%.0f", r.calls)
         end
-        if #s.rows == 0 then names[2] = "no hooks on, see native.cfg" end
+        if #s.rows == 0 then names[2], ms[2], calls[2] = "no hooks on, see native.cfg", "", "" end
+        if #s.loops > 0 then
+            names[#names + 1], ms[#ms + 1], calls[#calls + 1] = "Top Lua callbacks (mod file:line)", "ms/s", "calls/s"
+            for i, r in ipairs(s.loops) do
+                if i > Config.LoopRows then break end
+                names[#names + 1] = ShortName(r.name)
+                ms[#ms + 1] = string.format("%.2f", r.ms)
+                calls[#calls + 1] = string.format("%.0f", r.calls)
+            end
+        end
     end
     return table.concat(names, "\n"), table.concat(ms, "\n"), table.concat(calls, "\n")
 end
@@ -209,7 +238,7 @@ local function Update()
     if not shown then return end
     local t0 = os.clock()
     if not (ui and Valid(ui.host)) then ui = Build() if not ui then shown = false SetFlag(false) return end end
-    local s = ParseStats(ReadFile(STATS_FILE))
+    local s = ParseStats(ReadStats())
     if s then
         if s.seq == lastSeq then same = same + 1 else same, lastSeq = 0, s.seq end
         if same >= Config.StaleUpdates then s = nil end
@@ -223,7 +252,7 @@ local function Show()
     if shown then return end
     shown, lastSeq, same = true, nil, 0
     SetFlag(true)
-    log("overlay shown, profile.on written")
+    log("overlay shown, profiling on")
     Update()
 end
 
@@ -232,7 +261,7 @@ local function Hide()
     shown = false
     SetFlag(false)
     Destroy()
-    log("overlay hidden, profile.on removed")
+    log("overlay hidden, profiling off")
 end
 
 local function Toggle() if shown then Hide() else Show() end end

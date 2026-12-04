@@ -138,7 +138,7 @@ check(header.text:find("NPCs ticking 3 of 4   visible 2", 1, true), "header show
 check(header.text:find("Profiler cost 2.5 ms/s (0.2% of a second)", 1, true), "header shows the profiler cost")
 check(colNames.text:find("CompTick RPGCharacterMovementComponent", 1, true) and colNames.text:find("BPFunction BuffBar_C", 1, true),
     "names column uses the kinds and names prof-analyze prints")
-check(colMs.text == "ms/s\n74.12\n9.90" and colCalls.text == "calls/s\n2182\n522", "number columns")
+check(colMs.text == "ms/s\n74.12\n9.90" and colCalls.text == "calls/s\n2182\n522", "number columns, no callback section without loop rows")
 check(colMs.just == 2 and colCalls.just == 2, "number columns are right aligned")
 check(header.font == cfg.FontSize, "the game's font is copied at the configured size")
 
@@ -174,6 +174,39 @@ check(texts[1].text:find("not found in this build", 1, true), "missing thread ti
 check(not texts[1].text:find("NPCs", 1, true), "NpcCounts = false drops the NPC line")
 check(texts[1].text:find("no hooks on", 1, true), "no hooks on is said so")
 check(texts[2].text:find("no hooks on", 1, true), "the table says no hooks are on")
+
+-- Direct calls: the functions SNMAS_Native registers replace both files ----------------------------------------------
+os.remove(MOD .. "/profile.on")
+os.remove(MOD .. "/stats.txt")
+local profiling, text, calls = nil, "", {}
+SNMAS_SetProfiling = function(on) profiling = on calls[#calls + 1] = on return true end
+SNMAS_ProfilerStats = function() return profiling and text or "" end
+Load("return { ToggleKey = 'F10', NpcCounts = false }")
+check(profiling == false, "loading turns profiling off through SNMAS_SetProfiling")
+write(MOD .. "/stats.txt", Stats(50))
+text = Stats(1)
+    .. "loop\tSNMAS_Perf main.lua:912\t4.250\t1.0\nloop\tSNMAS_Diagnostics main.lua:44\t1.100\t60.0\nloop\tA main.lua:1\t0.900\t2.0\n"
+    .. "loop\tB main.lua:2\t0.800\t2.0\nloop\tC main.lua:3\t0.700\t2.0\nloop\tD main.lua:4\t0.600\t2.0\n"
+binds.F10()
+check(profiling == true and not exists(MOD .. "/profile.on"), "showing the overlay calls SNMAS_SetProfiling(true) and writes no flag file")
+texts = {}
+collect(host.WidgetTree.RootWidget)
+check(texts[1].text:find("FPS 58", 1, true), "the header comes from SNMAS_ProfilerStats, not from stats.txt")
+check(texts[2].text:find("CompTick RPGCharacterMovementComponent", 1, true), "the table comes from SNMAS_ProfilerStats")
+check(texts[2].text:find("Top Lua callbacks (mod file:line)\nSNMAS_Perf main.lua:912\nSNMAS_Diagnostics main.lua:44\nA main.lua:1\nB main.lua:2\nC main.lua:3", 1, true),
+    "the top 5 Lua callbacks follow the cost table, with the mod and the line")
+check(not texts[2].text:find("D main.lua:4", 1, true), "only 5 callbacks are shown")
+check(texts[3].text:find("ms/s\n74.12\n9.90\nms/s\n4.25\n1.10\n0.90", 1, true), "ms column lines up with the names")
+check(texts[4].text:find("calls/s\n2182\n522\ncalls/s\n1\n60\n2", 1, true), "calls column lines up with the names")
+text = ""
+tick()
+check(texts[1].text:find("Waiting for SNMAS_Native stats", 1, true), "an empty text shows the waiting notice")
+Press()
+check(profiling == false and calls[#calls] == false, "hiding calls SNMAS_SetProfiling(false)")
+SNMAS_SetProfiling = function() error("native is gone") end
+Load("return { ToggleKey = 'F10', NpcCounts = false }")
+check(pcall(binds.F10), "a failing SNMAS_SetProfiling does not raise into the key handler")
+SNMAS_SetProfiling, SNMAS_ProfilerStats = nil, nil
 
 os.remove(MOD .. "/profile.on")
 os.remove(MOD .. "/stats.txt")

@@ -7,6 +7,7 @@
 - The Mods page switches every part of the pack, not only the Lua mods. It has rows for `SNMAS_Native` and for the quest limit patch (it renames `SNMAS_QuestLimit_P.pak` to `.pak.off` and back), and an "All mods off" button that switches every row off and keeps the Mods page on. A restart applies each change.
 - Switch the patch, the native module and each mod on or off only on the Mods page in the title menu. The uninstallers remove the patch under either name.
 - Quest tracker without the patch shows the game's 3 quests, with no extra entries and no extra map markers. A test covers it.
+- Profiler overlay: lists the Lua callbacks that cost the most time per second (mod, file and line), read straight from the native module with no stats file. An older native module still works through the files. Nothing changes while the overlay is off.
 
 ## 0.1.5-beta.2
 

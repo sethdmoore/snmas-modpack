@@ -11,6 +11,7 @@
 // unmapped page (0x19cc0000) and the SEH handler did not stop it under Proton. Now every walk reads only inside
 // the object, bounded by the class's PropertiesSize, and checks with VirtualQuery before it reads. SEH stays as
 // a second net only. Nothing is patched unless the target address was verified first.
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,9 +85,18 @@ static long g_dropped;
 static uint64_t g_child;
 
 // Overlay mode (native.cfg overlay = 1). The hooks stay installed, but time nothing until SNMAS_ProfilerOverlay
-// creates profile.on. Every second the numbers go to stats.txt in that mod's folder, written to a temp file and renamed.
+// turns profiling on. A current overlay calls SNMAS_SetProfiling and reads SNMAS_ProfilerStats, both direct calls
+// into this DLL. An older overlay creates profile.on and reads stats.txt, which stay as the fallback: the files are
+// used until the first SNMAS_SetProfiling call. Every second the numbers go to the stats text.
 static int g_overlay;
-static volatile LONG g_active;
+static volatile LONG g_active, g_want_bridge, g_bridge_used;
+static SRWLOCK g_snap_lock = SRWLOCK_INIT;
+static char g_snap[12288];
+static size_t g_snap_len;
+static uint64_t g_next_loop_log;
+#define LOOP_ROWS 8
+#define LOOP_LOG_ROWS 10
+#define LOOP_LOG_SECONDS 10
 static char g_flag_path[MAX_PATH], g_stats_path[MAX_PATH], g_stats_tmp[MAX_PATH];
 static uint64_t g_over_ticks, g_over_calls, g_qpc_cost, g_frame_cost_ticks;
 static uint64_t g_frame_last, g_win_start, g_next_second, g_seq;
@@ -562,6 +572,22 @@ static void ResetWindow(uint64_t now)
     g_gfc_last = g_gfc ? *g_gfc : 0;
 }
 
+static void Put(char *buf, size_t cap, size_t *len, const char *fmt, ...)
+{
+    if (*len >= cap) return;
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf + *len, cap - *len, fmt, ap);
+    va_end(ap);
+    if (n < 0 || (size_t)n >= cap - *len) { buf[*len] = 0; *len = cap; return; }
+    *len += (size_t)n;
+}
+
+static void Clean(char *s)
+{
+    for (; *s; s++) if (*s == '\t' || *s == '\n' || *s == '\r') *s = ' ';
+}
+
 static void WriteStats(uint64_t now)
 {
     double window = (double)(now - g_win_start) / (double)g_freq.QuadPart;
@@ -585,28 +611,62 @@ static void WriteStats(uint64_t now)
     uint64_t frames = g_gfc ? (*g_gfc - g_gfc_last) : g_updates;
     double fps = frames / window;
     double over_ms = TicksToMs(g_over_ticks + g_over_calls * g_qpc_cost + g_frame_cost_ticks);
-    FILE *f = fopen(g_stats_tmp, "wb");
-    if (!f) return;
-    fprintf(f, "v=1\nseq=%llu\nwindow=%.3f\nfps=%.2f\nframes=%llu\nupdates=%llu\nframe_avg_ms=%.3f\nframe_worst_ms=%.3f\n",
+    static char text[sizeof g_snap];
+    size_t len = 0;
+    const size_t cap = sizeof text;
+    Put(text, cap, &len, "v=1\nseq=%llu\nwindow=%.3f\nfps=%.2f\nframes=%llu\nupdates=%llu\nframe_avg_ms=%.3f\nframe_worst_ms=%.3f\n",
         (unsigned long long)++g_seq, window, fps, (unsigned long long)frames, (unsigned long long)g_updates,
         frames ? window * 1000.0 / (double)frames : 0.0, g_frame_worst_ms);
     const struct { const char *n; Stat *s; const void *addr; } th[4] = {
         { "game", &g_stat_game, g_tt.game }, { "render", &g_stat_render, g_tt.render },
         { "gpu", &g_stat_gpu, g_tt.gpu }, { "rhi", &g_stat_rhi, g_tt.rhi } };
     for (int i = 0; i < 4; i++) {
-        if (th[i].addr && th[i].s->n) fprintf(f, "%s_ms=%.3f\n%s_max_ms=%.3f\n", th[i].n, th[i].s->sum / (double)th[i].s->n, th[i].n, th[i].s->max);
+        if (th[i].addr && th[i].s->n) Put(text, cap, &len, "%s_ms=%.3f\n%s_max_ms=%.3f\n", th[i].n, th[i].s->sum / (double)th[i].s->n, th[i].n, th[i].s->max);
     }
-    fprintf(f, "cost_ms_s=%.3f\nentries=%ld\ndropped=%ld\nhooks=%d%d%d%d\n", over_ms / window, entries, g_dropped,
+    Put(text, cap, &len, "cost_ms_s=%.3f\nentries=%ld\ndropped=%ld\nhooks=%d%d%d%d\n", over_ms / window, entries, g_dropped,
         (int)g_on[K_ACTOR_TICK], (int)g_on[K_COMP_TICK], (int)g_on[K_PROCESS_EVENT], (int)g_on[K_BP_FUNCTION]);
     for (int i = 0; i < nt; i++) {
         char name[NAME_CHARS * 3];
         WideCharToMultiByte(CP_UTF8, 0, top[i]->name, -1, name, sizeof name, NULL, NULL);
-        for (char *c = name; *c; c++) if (*c == '\t' || *c == '\n' || *c == '\r') *c = ' ';
-        fprintf(f, "row\t%s\t%s\t%.3f\t%.1f\n", kKindNarrow[top[i]->kind], name, (double)top[i]->self * to_ms / window,
+        Clean(name);
+        Put(text, cap, &len, "row\t%s\t%s\t%.3f\t%.1f\n", kKindNarrow[top[i]->kind], name, (double)top[i]->self * to_ms / window,
             (double)top[i]->calls / window);
     }
+    LoopRow loops[LOOP_ROWS];
+    int nl = Loop_Top(loops, LOOP_ROWS);
+    for (int i = 0; i < nl; i++) {
+        Clean(loops[i].key);
+        Put(text, cap, &len, "loop\t%s\t%.3f\t%.1f\n", loops[i].key, loops[i].ms_s, loops[i].calls_s);
+    }
+    if (len >= cap) len = strlen(text);
+    AcquireSRWLockExclusive(&g_snap_lock);
+    memcpy(g_snap, text, len);
+    g_snap_len = len;
+    ReleaseSRWLockExclusive(&g_snap_lock);
+    if (g_bridge_used) return;
+    FILE *f = fopen(g_stats_tmp, "wb");
+    if (!f) return;
+    fwrite(text, 1, len, f);
     fclose(f);
     MoveFileExA(g_stats_tmp, g_stats_path, MOVEFILE_REPLACE_EXISTING);
+}
+
+int Prof_SetProfiling(int on)
+{
+    InterlockedExchange(&g_want_bridge, on != 0);
+    InterlockedExchange(&g_bridge_used, 1);
+    return g_overlay;
+}
+
+int Prof_Active(void) { return (int)g_active; }
+
+size_t Prof_CopyStats(char *out, size_t cap)
+{
+    AcquireSRWLockShared(&g_snap_lock);
+    size_t n = g_active && g_snap_len < cap ? g_snap_len : 0;
+    memcpy(out, g_snap, n);
+    ReleaseSRWLockShared(&g_snap_lock);
+    return n;
 }
 
 // Called once per frame from UE4SS's on_update, on the game thread.
@@ -632,19 +692,28 @@ void Prof_Frame(void)
     if (new_frame) g_frame_last = now;
     if (now < g_next_second) return;
     g_next_second = now + (uint64_t)g_freq.QuadPart;
-    int want = GetFileAttributesA(g_flag_path) != INVALID_FILE_ATTRIBUTES;
+    int want = g_bridge_used ? g_want_bridge != 0 : GetFileAttributesA(g_flag_path) != INVALID_FILE_ATTRIBUTES;
     if (want && !g_active) {
         ResetWindow(now);
+        Loop_Reset();
+        g_next_loop_log = now + (uint64_t)g_freq.QuadPart * LOOP_LOG_SECONDS;
         g_frame_last = 0;
         InterlockedExchange(&g_active, 1);
-        Log(L"[SNMAS_Native] overlay on, profiler timing starts");
+        Log(L"[SNMAS_Native] overlay on (%hs), profiler timing starts", g_bridge_used ? "direct call" : "profile.on");
     } else if (!want && g_active) {
         InterlockedExchange(&g_active, 0);
+        AcquireSRWLockExclusive(&g_snap_lock);
+        g_snap_len = 0;
+        ReleaseSRWLockExclusive(&g_snap_lock);
         DeleteFileA(g_stats_path);
         Log(L"[SNMAS_Native] overlay off, profiler timing stopped");
     }
     if (!g_active) return;
     WriteStats(now);
+    if (now >= g_next_loop_log) {
+        Loop_LogTop(LOOP_LOG_ROWS);
+        g_next_loop_log = now + (uint64_t)g_freq.QuadPart * LOOP_LOG_SECONDS;
+    }
     uint64_t end = Now();
     ResetWindow(end);
     g_frame_cost_ticks = end - now;

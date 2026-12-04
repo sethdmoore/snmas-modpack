@@ -83,6 +83,7 @@ __declspec(dllexport) void *start_mod(void)
     g_vtable_copy[s_update] = (void *)OnUpdate;
 
     obj[0] = g_vtable_copy;
+    if (!Bridge_Install(g_ue4ss, obj)) Log(L"[SNMAS_Native] lua bridge exports missing, the overlay keeps using files");
     Log(L"[SNMAS_Native] loaded");
     Update_Start(g_self);
     return obj;

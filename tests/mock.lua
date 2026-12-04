@@ -39,8 +39,35 @@ if true then
     return cfg
   end
 end
+-- MOCK_TIMED=1 wraps every callback the way SNMAS_Native does, so a run proves the mods behave the same when timed.
+local CALLBACK_GLOBALS = { "LoopInGameThreadWithDelay", "LoopInGameThreadAfterFrames", "LoopAsync", "ExecuteWithDelay",
+  "ExecuteAsync", "ExecuteInGameThread", "ExecuteInGameThreadWithDelay", "ExecuteInGameThreadAfterFrames", "RegisterHook",
+  "RegisterKeyBind", "RegisterKeyBindAsync", "NotifyOnNewObject", "RegisterLoadMapPostHook", "RegisterConsoleCommandHandler",
+  "RegisterConsoleCommandGlobalHandler" }
+local pristine
+TIMED = { reports = {}, flushes = 0 }
+local function InstallTiming(mod)
+  if not pristine then
+    pristine = {}
+    for _, n in ipairs(CALLBACK_GLOBALS) do pristine[n] = rawget(_G, n) end
+  end
+  for _, n in ipairs(CALLBACK_GLOBALS) do _G[n] = pristine[n] end
+  _G.SNMAS_CallbacksWrapped = nil
+  SNMAS_Now = function() return os.clock() * 1e6 end
+  SNMAS_IsProfiling = function() return true end
+  SNMAS_ReportLoop = function(key, us, calls)
+    local r = TIMED.reports[key] or { us = 0, calls = 0 }
+    r.us, r.calls, TIMED.reports[key] = r.us + us, r.calls + calls, r
+    TIMED.flushes = TIMED.flushes + 1
+  end
+  local f = assert(io.open(assert(os.getenv("CALLBACKS_LUA"), "set CALLBACKS_LUA"), "rb"))
+  local code = f:read("a")
+  f:close()
+  assert(load('local SNMAS_MOD = "' .. mod .. '"\n' .. code, "=callbacks"))()
+end
 local function LoadMods()
   for _, m in ipairs({ "SNMAS_Perf", "SNMAS_Diagnostics" }) do
+    if os.getenv("MOCK_TIMED") then InstallTiming(m) end
     -- Each UE4SS mod runs in its own Lua state, so each gets a fresh copy of the shared library.
     package.loaded["SNMASCommon"] = nil
     assert(loadfile(MODS .. "/" .. m .. "/Scripts/main.lua"))()
@@ -453,3 +480,12 @@ if os.getenv("MOCK_WX") then
   poll()
 end
 MAPHOOK()
+if os.getenv("MOCK_TIMED") then
+  local keys, perf, diag, calls = 0, false, false, 0
+  for k, r in pairs(TIMED.reports) do
+    keys, calls = keys + 1, calls + r.calls
+    perf = perf or k:find("^SNMAS_Perf main%.lua:%d+$") ~= nil
+    diag = diag or k:find("^SNMAS_Diagnostics main%.lua:%d+$") ~= nil
+  end
+  print("timed callbacks:", keys > 0, "perf key:", perf, "diagnostics key:", diag, "calls counted:", calls > 0)
+end

@@ -8,6 +8,7 @@ trap 'rm -rf "$TMP"' EXIT
 cp -r "$REPO/mods" "$REPO/tests" "$TMP/"
 # A local config.user.lua would override the settings that the mock scenarios set.
 find "$TMP/mods" -name config.user.lua -delete
+export CALLBACKS_LUA="$REPO/native/SNMAS_Native/src/callbacks.lua"
 
 fail=0
 check() {
@@ -107,6 +108,10 @@ check "$cs" $'coopsafe solo widget 300 m interval, snap queued:\t0\\.5\t1'
 check "$cs" $'coopsafe joined: widget interval, replicated throttled, snap queued:\t0\t0\t0'
 check "$cs" $'coopsafe left: widget interval, snap queued:\t0\\.5\t1'
 if grep -qE '^    CoopThrottleReplicated = true' mods/SNMAS_Perf/Scripts/config.lua; then echo "FAIL  CoopThrottleReplicated must default to false"; fail=1; else echo "ok    CoopThrottleReplicated defaults to false"; fi
+timed=$(cd "$TMP" && MOCK_TIMED=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$timed" $'timed callbacks:\ttrue\tperf key:\ttrue\tdiagnostics key:\ttrue\tcalls counted:\ttrue'
+same() { sed 's/perfprobe-ab-[0-9]*/perfprobe-ab-N/' | grep -v '^timed callbacks:' | sort; }
+if [ "$(same <<<"$timed")" == "$(same <<<"$plain")" ]; then echo "ok    timed run prints the same as the plain run"; else echo "FAIL  timed run differs from the plain run"; diff <(same <<<"$plain") <(same <<<"$timed") | head -10; fail=1; fi
 
 nohk=$(cd "$TMP" && MOCK_NOHOTKEYS=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
 check "$nohk" $'default hotkeys bound:\t0'
@@ -159,6 +164,7 @@ other "SNMAS_LoadoutScroll mock" tests/mock_loadoutscroll.lua mods/SNMAS_Loadout
 other "SNMASCommon widget mock" tests/mock_widgets.lua
 other "SNMAS_ProfilerOverlay mock" tests/mock_profileroverlay.lua
 other "SNMAS_Perf NPC route simulation mock" tests/mock_npcsim.lua
+other "SNMAS_Native callback timing mock" tests/mock_callbacks.lua
 
 bash "$REPO/tests/size.sh" || fail=1
 
