@@ -20,7 +20,7 @@ Top-level folders:
 
 Mods. Each mod's `Scripts/` holds `main.lua` (code), `config.lua` (settings with defaults) and `names.lua` (game names). The lines below name only the extra files.
 
-- `mods/SNMAS_Benchmark/`: camera flyover benchmark. Extra: `path` (spline), `terrain` (flight plan), `routes`, `stats`, `settingsui`, `state`.
+- `mods/SNMAS_Benchmark/`: camera flyover benchmark. `main.lua` holds the shared state `S` and the poll. Extra: `shield` (spoiler shield and cancel), `run` (start, frames, restore), `requests` (routes, request.txt), `path` (spline), `terrain` (flight plan), `routes`, `stats`, `settingsui`, `state`.
 - `mods/SNMAS_Diagnostics/`: F4 to F8 tools for finding what loads the game thread. Extra: `timeofday`, `weather`.
 - `mods/SNMAS_LoadoutScroll/`: keeps wheel loadout bindings from scrolling menus. `main.lua` only.
 - `mods/SNMAS_LoadoutWheel/`: radial loadout wheel. Extra: `icons` and `itemicons`, both generated. `tools/` has their generators.

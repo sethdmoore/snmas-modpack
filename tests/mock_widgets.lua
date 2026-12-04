@@ -92,6 +92,12 @@ eq(C.LoadObject("/Game/Z.Z_C", "/Game/Pkg"), nil, "loadobject explicit package")
 eq(loaded[2], "/Game/Pkg", "loadobject uses the given package")
 eq(C.LoadObject("/Game/Q.Q_C", nil, true), nil, "loadobject quiet")
 eq(#loaded, 2, "loadobject quiet does not load")
+logs = {}
+eq(C.LoadObject("/Game/R.R_C", nil, false, true), nil, "loadobject noLog missing")
+eq(loaded[3], "/Game/R", "loadobject noLog still loads the package")
+eq(#logs, 0, "loadobject noLog skips the miss log")
+eq(C.LoadObject("/Game/R.R_C"), nil, "loadobject default missing again")
+eq(#logs, 1, "loadobject default logs a miss")
 
 logs = {}
 local ran = 0

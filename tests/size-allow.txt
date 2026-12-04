@@ -1,4 +1,3 @@
-mods/SNMAS_Benchmark/Scripts/main.lua 701
 mods/SNMAS_LoadoutWheel/Scripts/main.lua 1676
 mods/SNMAS_Perf/Scripts/main.lua 1025
 mods/SNMAS_QuestTracker/Scripts/main.lua 1060

@@ -14,58 +14,13 @@ function UI.Install(env)
     local T = RR.Toolkit(N, C)
     local Name, InnerRoot, FindByName = T.Name, T.InnerRoot, T.FindByName
     local SetLabel, SetButtonText, SetSelected, SetMinWidth = T.SetRowLabel, T.SetButtonText, T.SetSelected, T.SetMinWidth
-    local T = RR.Toolkit(N, C)
-    local Name, InnerRoot, FindByName = T.Name, T.InnerRoot, T.FindByName
-    local SetLabel, SetButtonText, SetSelected, SetMinWidth = T.SetRowLabel, T.SetButtonText, T.SetSelected, T.SetMinWidth
     local rows = {} -- id -> { row, button, text, wasDown }
     local addedTo = {}
     local ctl = {}
 
-    local function FindAll(w, className, out, depth)
-        if depth > 12 then return out end
-        local n = try(function() return w:GetChildrenCount() end)
-        for i = 0, (n or 0) - 1 do
-            local c = try(function() return w:GetChildAt(i) end)
-            if c and c:IsValid() then
-                if Name(c:GetClass()) == className then out[#out + 1] = c end
-                FindAll(c, className, out, depth + 1)
-            end
-        end
-        return out
-    end
-    local function LoadClass(path)
-        local c = StaticFindObject(path)
-        if not (c and c:IsValid()) then
-            pcall(LoadAsset, path:match("^(.-)%."))
-            c = StaticFindObject(path)
-        end
-        return c and c:IsValid() and c or nil
-    end
-    local function IsLivePage(page)
-        local full = try(function() return page:GetFullName() end) or ""
-        local path = full:match(" (.+)$") or full
-        return path:find("^/Engine/Transient") ~= nil and not path:find("Default__", 1, true)
-    end
+    local W = C.Widgets
     local function IsOurLabel(text)
         return text ~= nil and text:upper():find("^BENCHMARK") ~= nil
-    end
-
-    local function SlotLayout(w)
-        local sl = try(function() return w.Slot end)
-        if not (sl and sl:IsValid()) then return nil end
-        local pad = try(function() return sl.Padding end)
-        return {
-            pad = pad and { Left = pad.Left, Top = pad.Top, Right = pad.Right, Bottom = pad.Bottom },
-            h = try(function() return sl.HorizontalAlignment end),
-            v = try(function() return sl.VerticalAlignment end),
-        }
-    end
-    local function ApplySlotLayout(w, l)
-        local sl = l and try(function() return w.Slot end)
-        if not (sl and sl:IsValid()) then return end
-        if l.pad then pcall(function() sl:SetPadding(l.pad) end) end
-        if l.h then pcall(function() sl:SetHorizontalAlignment(l.h) end) end
-        if l.v then pcall(function() sl:SetVerticalAlignment(l.v) end) end
     end
 
     local function AddRows(page)
@@ -73,7 +28,7 @@ function UI.Install(env)
         local key = page:GetAddress()
         if addedTo[key] then return true end
         local root = InnerRoot(page)
-        local found = root and FindAll(root, N.SettingRowClass.name, {}, 0) or {}
+        local found = root and W.FindAll(root, N.SettingRowClass.name, { maxDepth = 13 }) or {}
         if #found == 0 then return false end
         -- Rows from before a hot reload are removed and rebuilt, so each page holds one set.
         local natives = {}
@@ -88,17 +43,17 @@ function UI.Install(env)
         local template = anchor
         for _, r in ipairs(natives) do
             local rr = InnerRoot(r)
-            if rr and FindAll(rr, N.SliderClass.name, {}, 0)[1] then template = r break end
+            if rr and W.FindAll(rr, N.SliderClass.name, { maxDepth = 13 })[1] then template = r break end
         end
         local tr = InnerRoot(template)
         local cs = tr and FindByName(tr, N.SettingRowContentSize.name, 0)
         local minWidth = cs and try(function() return cs.MinDesiredWidth end)
         local parent = try(function() return anchor:GetParent() end)
-        local btnClass = LoadClass(Config.ButtonClass)
+        local btnClass = C.LoadObject(Config.ButtonClass)
         local wbl = StaticFindObject(N.WidgetBlueprintLibrary.name)
         local world, pc = UEHelpers.GetWorld(), UEHelpers.GetPlayerController()
         if not (parent and parent:IsValid() and btnClass and wbl and wbl:IsValid()) then return false end
-        local layout = SlotLayout(anchor)
+        local layout = W.SlotLayout(anchor)
         local made = {}
         for _, spec in ipairs(env.rows) do
             local row = wbl:Create(world, anchor:GetClass(), pc)
@@ -128,7 +83,7 @@ function UI.Install(env)
             local ok, err = pcall(function() slot:SetContent(content) end)
             if not ok then log("SetContent failed: %s", tostring(err)) return false end
             parent:AddChild(row)
-            ApplySlotLayout(row, layout)
+            W.ApplySlotLayout(row, layout)
             local entry = { id = spec.id, row = row, buttons = buttons, label = spec.label, choices = spec.choices }
             if spec.choices then
                 entry.group = UI.ChoiceGroup({
@@ -166,7 +121,7 @@ function UI.Install(env)
     local function TryAdd(page)
         -- The class default and the designer template also announce themselves as new objects. Rows added to
         -- those would be copied into every page the game builds later.
-        if not (page and page:IsValid() and IsLivePage(page)) then return end
+        if not (page and page:IsValid() and W.IsLive(page)) then return end
         local tries = 0
         local function attempt()
             tries = tries + 1
@@ -177,14 +132,14 @@ function UI.Install(env)
 
     -- The page class is not loadable until the game has built its menus, so keep trying for a few minutes.
     local function Hook(attempt)
-        local pageClass = LoadClass(Config.SettingsPageClass)
+        local pageClass = C.LoadObject(Config.SettingsPageClass, nil, false, true)
         if not pageClass then
             if attempt == 1 then log("settings page class not found yet, retrying") end
             if attempt < 60 then ExecuteInGameThreadWithDelay(5000, function() Hook(attempt + 1) end) end
             return
         end
         for _, page in ipairs(FindAllOf(Name(pageClass)) or {}) do
-            if page:IsValid() and IsLivePage(page) then TryAdd(page) end
+            if page:IsValid() and W.IsLive(page) then TryAdd(page) end
         end
         NotifyOnNewObject(Config.SettingsPageClass, TryAdd)
     end

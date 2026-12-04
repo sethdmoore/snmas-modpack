@@ -62,14 +62,15 @@ function C.ReadFile(path, mode)
 end
 
 -- Finds an object, loading its package when it is not in memory. quiet skips the LoadAsset and the log line.
-function C.LoadObject(path, package, quiet)
+-- noLog skips only the log line, for callers that retry.
+function C.LoadObject(path, package, quiet, noLog)
     local o = StaticFindObject(path)
     if not C.Valid(o) and not quiet then
         pcall(LoadAsset, package or path:match("^(.-)%."))
         o = StaticFindObject(path)
     end
     if C.Valid(o) then return o end
-    if not quiet then log("object not found: %s", path) end
+    if not (quiet or noLog) then log("object not found: %s", path) end
     return nil
 end
 
