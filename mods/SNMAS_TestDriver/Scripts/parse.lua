@@ -92,4 +92,17 @@ function P.EncodeKeys(set)
     return table.concat(names, ",")
 end
 
+-- SNMAS_ProfilerStats text to one line: the Lua callback rows ("loop" lines, key is "<mod> <file>:<line>"), highest ms/s first.
+function P.FormatProfLoops(text)
+    local rows = {}
+    for key, ms, calls in text:gmatch("\nloop\t([^\t\n]*)\t([%d.]+)\t([%d.]+)") do
+        rows[#rows + 1] = { key = key, ms = tonumber(ms), calls = tonumber(calls) }
+    end
+    table.sort(rows, function(a, b) return a.ms > b.ms end)
+    local out = {}
+    for i, r in ipairs(rows) do out[i] = string.format("%d. %s %.3f ms/s %.1f calls/s", i, r.key, r.ms, r.calls) end
+    if #out == 0 then return "no Lua callback rows yet (profiling needs a second of running, mods need callbacks registered)" end
+    return table.concat(out, " | ")
+end
+
 return P

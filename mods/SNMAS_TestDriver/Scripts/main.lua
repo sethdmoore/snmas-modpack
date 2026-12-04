@@ -215,21 +215,26 @@ local function ObjectState(v)
     return valid == true and "object" or "invalid"
 end
 
+-- Calls f(property) for each field of v. A struct element of an array has IsValid and GetClass too, but GetClass gives the
+-- wrong struct, so the value's own ForEachProperty comes first and GetClass is only the fallback for a plain object.
+local function EachField(v, f)
+    if pcall(function() v:ForEachProperty(f) end) then return true end
+    local cls = try(function() return v:GetClass() end)
+    if cls and ObjectState(cls) == "object" then return pcall(function() cls:ForEachProperty(f) end) end
+    return false
+end
+
 local function ListFields(v)
     local state = ObjectState(v)
     if state == "invalid" then return "invalid object" end
     local names = {}
-    local function add(p) names[#names + 1] = p:GetFName():ToString() end
     if state == "table" then
         for k in pairs(v) do names[#names + 1] = tostring(k) end
         table.sort(names)
-    elseif state == "struct" then
-        pcall(function() v:ForEachProperty(add) end)
-    elseif state == "object" then
-        local cls = try(function() return v:GetClass() end)
-        if cls and ObjectState(cls) == "object" then pcall(function() cls:ForEachProperty(add) end) end
-    else
+    elseif state == "plain" then
         return "not an object"
+    else
+        EachField(v, function(p) names[#names + 1] = p:GetFName():ToString() end)
     end
     return table.concat(names, " ")
 end
@@ -240,16 +245,10 @@ local function Field(v, name)
     local state = ObjectState(v)
     if name:sub(-1) ~= "_" or state == "invalid" or state == "plain" or state == "table" then return nil end
     local found
-    local function match(p)
+    EachField(v, function(p)
         local n = p:GetFName():ToString()
         if not found and n:sub(1, #name) == name then found = n end
-    end
-    if state == "object" then
-        local cls = try(function() return v:GetClass() end)
-        if cls and ObjectState(cls) == "object" then pcall(function() cls:ForEachProperty(match) end) end
-    else
-        pcall(function() v:ForEachProperty(match) end)
-    end
+    end)
     if found then ok, r = pcall(function() return v[found] end) if ok then return r end end
     return nil
 end
@@ -315,6 +314,21 @@ function handlers.sig(_, w)
         end
     end)
     return name .. "(" .. table.concat(parts, ", ") .. ")"
+end
+-- prof on|off|dump: Lua callback profiling through the SNMAS_Native bridge, no key bind. dump ranks the callbacks per mod, file and line.
+function handlers.prof(_, w)
+    local sub = w[1]
+    if not (sub == "on" or sub == "off" or sub == "dump" or sub == "status") then return "usage: prof on|off|dump|status" end
+    if type(SNMAS_SetProfiling) ~= "function" or type(SNMAS_ProfilerStats) ~= "function" then return "SNMAS_Native is not loaded" end
+    if sub == "on" or sub == "off" then
+        local ok, r = pcall(SNMAS_SetProfiling, sub == "on")
+        return ok and ("profiling " .. tostring(r)) or ("error " .. tostring(r))
+    end
+    local active = type(SNMAS_IsProfiling) == "function" and try(SNMAS_IsProfiling)
+    if sub == "status" then return "profiling " .. tostring(active) end
+    local ok, text = pcall(SNMAS_ProfilerStats)
+    if not ok or type(text) ~= "string" or text == "" then return "no stats yet, profiling is " .. tostring(active) end
+    return P.FormatProfLoops(text)
 end
 -- funcs <Class|Class#N|Class~text> [text]: lists the UFunction names of the object's class and its parents, optionally only those containing text.
 function handlers.funcs(_, w)

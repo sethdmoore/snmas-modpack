@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Sends commands to the SNMAS_TestDriver mod, prints the results, then screenshots the game window.
 # Usage: tools/drive.sh "console stat fps; wait 500; mousecenter"
-# Commands: console, key, mouse, mousecenter, click, call, sig, get, set, findall, dump, cvar, wait.
+# Commands: console, key, mouse, mousecenter, click, call, sig, get, set, findall, dump, cvar, prof, wait.
 # Run "sig <Class#N> <Function>" before the first call of any game function. It lists the parameters without
 # calling it. "get <Class#N> <Property>" reads a property. An out parameter needs {} in the call, a struct needs {X=1,Y=2,Z=3}. A wrong call can crash the game.
+# "prof on|off|dump|status" switches Lua callback profiling in SNMAS_Native and ranks the callbacks by ms/s per mod, file and line.
 # Env, or tools/local.env (gitignored): SNMAS_GAME_DIR, DRIVE_OUT (screenshot folder), DRIVE_TIMEOUT (seconds, default 30).
 set -euo pipefail
 [ -f "$(dirname "$0")/local.env" ] && . "$(dirname "$0")/local.env"

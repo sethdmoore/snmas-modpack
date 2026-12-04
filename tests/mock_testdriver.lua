@@ -148,4 +148,33 @@ eq(r20:find("get Thing#1 LiveObj.? -> Alpha Beta", 1, true) ~= nil, true, "live 
 eq(r20:find("get Thing#1 StructVal.? -> Alpha Beta", 1, true) ~= nil, true, "struct field list")
 eq(r20:find("get Thing#1 Hour.? -> not an object", 1, true) ~= nil, true, "number field list")
 
+-- A struct array element has IsValid and a GetClass for the wrong struct. Its own fields must win.
+local function props(...) local l = { ... } return function(_, f) for _, n in ipairs(l) do f({ GetFName = function() return { ToString = function() return n end } end }) end end end
+local wrongCls = { IsValid = function() return true end, ForEachProperty = props("Status", "Guid") }
+thing.Items = { { IsValid = function() return true end, GetClass = function() return wrongCls end,
+    ForEachProperty = props("Count_1", "ItemID_7", "Slot_2"), ItemID_7 = { ToString = function() return "Weapon_Whistle" end } } }
+send("id 21\nget Thing#1 Items[1].?\nget Thing#1 Items[1].ItemID_\n")
+loop()
+local r21 = results()
+eq(r21:find("get Thing#1 Items[1].? -> Count_1 ItemID_7 Slot_2", 1, true) ~= nil, true, "struct element field list")
+eq(r21:find("get Thing#1 Items[1].ItemID_ -> Weapon_Whistle", 1, true) ~= nil, true, "struct element prefix field")
+
+-- prof: absent native module, then a fake bridge.
+send("id 22\nprof on\nprof dump\nprof\n")
+loop()
+local r22 = results()
+eq(r22:find("prof on -> SNMAS_Native is not loaded", 1, true) ~= nil, true, "prof without native")
+eq(r22:find("prof -> usage: prof", 1, true) ~= nil, true, "prof usage")
+local profOn = false
+function SNMAS_SetProfiling(on) profOn = on return on end
+function SNMAS_IsProfiling() return profOn end
+function SNMAS_ProfilerStats() return "v=1\nfps=60\nrow\tAT\tX\t1.0\t2.0\nloop\tSNMAS_Perf main.lua:10\t0.250\t60.0\nloop\tSNMAS_UIScale hud.lua:5\t1.500\t10.0\n" end
+send("id 23\nprof on\nprof status\nprof dump\nprof off\n")
+loop()
+local r23 = results()
+eq(r23:find("prof on -> profiling true", 1, true) ~= nil, true, "prof on")
+eq(r23:find("prof status -> profiling true", 1, true) ~= nil, true, "prof status")
+eq(r23:find("prof dump -> 1. SNMAS_UIScale hud.lua:5 1.500 ms/s 10.0 calls/s | 2. SNMAS_Perf main.lua:10 0.250 ms/s 60.0 calls/s", 1, true) ~= nil, true, "prof dump ranked")
+eq(r23:find("prof off -> profiling false", 1, true) ~= nil, true, "prof off")
+
 print(checks .. " checks passed")
