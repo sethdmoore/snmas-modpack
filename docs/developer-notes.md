@@ -291,14 +291,19 @@ Threading rules, said once:
 - **Measurement (freeze test, 2026-12-03):**
   - Setup: slot 1 character, indoors in Windless Woods West, same camera in every run. 374 `RPGCharacterMovementComponent` instances in the loaded levels (the player excluded). `SetComponentTickEnabled` false then true on all of them. `stat unit` read 6 to 8 s after each switch.
   - Movement ticking: 123.5 FPS, game thread 7.38 ms, GPU 7.50 ms. Frozen: 147.8 FPS, game 6.30 ms, GPU 6.75 ms.
-  - Second pair: 118.6 FPS, game 7.69 ms. Frozen: 155.0 FPS, game 5.95 ms, GPU 6.52 ms.
-  - Reading: all NPC movement is worth about +25 percent FPS and about 1.6 ms per frame. That is an upper bound, since frozen NPCs do not move.
+  - Second pair: 118.6 FPS, game 7.69 ms. Frozen: 155.0 FPS, game 5.95 ms, GPU 6.52 ms. This pair overstates the cost. Turning ticks back on for all 374 also started about 170 the game keeps off (NPCs with no data asset), so use the first pair.
+  - Reading: all NPC movement is worth about +20 percent FPS and about 1.1 ms per frame. That is an upper bound, since frozen NPCs do not move.
+  - Only about 45 of the 374 components tick in normal play. The cost is in those.
   - The component tick alone is about 0.5 ms per frame at 110 FPS, so freezing also skips work charged elsewhere. GPU time fell too, and the cause was not checked.
   - Profiler run (SNMAS_Native): `CompTick RPGCharacterMovementComponent` 74 ms per second, 2182 calls per second, 34 us each.
-- **Mod: NpcSim in SNMAS_Perf. In progress, no measured win yet.**
+- **Mod: NpcSim in SNMAS_Perf. Tested, no measurable gain, off by default.**
   - Idea: an NPC that is far from every player (`NpcSimDistance`, 5000 units), not drawn in the last 2 s, and not in combat or dialogue keeps its behavior tree. Its movement tick is off. The mod places it along the navmesh path the game already chose, every 0.5 s. Near a player or when drawn, the real component takes over again.
-  - Status: written and tested offline (mock tests pass). One in-game A/B at the inn door in town: only 1 to 4 NPCs qualified at a time against about 74 ticking NPCs, and run to run noise (65 to 87 FPS) was larger than any effect. Result: no measurable gain there.
-  - Not yet checked in game: arrival on the node, floating or sinking on hand back, stuck NPCs, a player teleporting mid walk. Retest at a spot where many NPCs are far and unseen. Do not quote this as a win.
+  - It also freezes far, unseen NPCs that stand still.
+  - Result (2026-12-03, 3 off and on pairs per spot): indoors 152.6 off vs 149.7 on, outdoors facing town 146.9 off vs 142.6 on. Run noise was 130 to 160 FPS. The Lua side costs about 0.15 ms per frame.
+  - It covered 3 to 9 walking and 16 to 25 standing NPCs of the about 45 that tick.
+  - Why freezing a standing NPC saves almost nothing: with zero velocity, `UCharacterMovementComponent::PhysWalking` skips the move, and `FindFloor` reuses the cached floor when the base is static and blocks the capsule (`Engine/Private/Components/CharacterMovementComponent.cpp`, 4.26). A standing NPC does no sweep.
+  - So the cost is in walking NPCs, and most walkers are near the player or in view, where no trick can freeze them. A fix has to make their walk cheaper: fewer NPCs walking at once, or a tick interval for walkers out of view (section 1).
+  - Not checked in game: following a replayed walker into view, a task starting while frozen, dialogue with a frozen NPC.
 - **Smoke and mirrors approach:**
   - Three tiers by significance. Full: the real movement component. Reduced: the same component at a 0.066 s interval (longer intervals let NPCs fall through floors, section 1). Asleep: no movement tick, a cheap replay of the walk.
   - The replay is a point on a stored path at the right time of day. Nobody sees it, so it only has to be in the right place when someone looks.
