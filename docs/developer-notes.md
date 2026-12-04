@@ -94,7 +94,7 @@ Threading rules, said once:
   - The Animation Budget Allocator plugin exists in 4.26 ([4.26 API](https://docs.unrealengine.com/4.26/API/Plugins/AnimationBudgetAllocator/USkeletalMeshComponentBudgeted/index.html)). It limits animation to a fixed millisecond budget, favors the closest and most significant meshes, and can interpolate between updates ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-budget-allocator-in-unreal-engine)). The game exe has no `a.Budget.*` cvar, so the project has to enable the plugin and use `SkeletalMeshComponentBudgeted`.
   - Epic's guidance: aim for 15 Hz or lower at range with URO, and use the Budget Allocator to control AnimBP tick rates ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-optimization-in-unreal-engine)).
 - **Async or parallel option:**
-  - Parallel animation update. The conditions are in `UAnimInstance::NeedsImmediateUpdate`, and root motion blocks it ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-optimization-in-unreal-engine)). The AnimBP event graph always runs on the game thread. Logic in thread safe functions, called from the Thread Safe Update Animation override, can run on workers ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-optimization-in-unreal-engine)). That page is the current docs, so check the override exists in 4.26 before planning on it.
+  - Parallel animation update. The conditions are in `UAnimInstance::NeedsImmediateUpdate`, and root motion blocks it ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-optimization-in-unreal-engine)). The AnimBP event graph always runs on the game thread. The current docs add a Thread Safe Update Animation override whose logic runs on workers ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-optimization-in-unreal-engine)). 4.26 does not have it: `Engine/Classes/Animation/AnimInstance.h` declares no thread safe update function.
   - Fast Path copies member variables without the Blueprint VM, and any calculation in the graph breaks it ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-optimization-in-unreal-engine)).
 
 ## 4. Slate widget updates
@@ -328,7 +328,7 @@ Threading rules, said once:
   - The replay is plain math on stored points. A `ParallelFor` over plain arrays ([API](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Core/ParallelFor)) is possible, but a few hundred NPCs at 2 Hz do not need it. Time slice instead (a cursor, 8 per frame), then apply the locations on the game thread.
   - Do not move the character movement component to another thread. It is a game-thread component that touches the world.
   - A Mass processor can state that it needs the game thread (`bRequiresGameThreadExecution`, [FMassSubsystemRequirements API](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/MassEntity/FMassSubsystemRequirements)). Keep processors that touch Actors on it.
-- **C++ sketch for the NPC class (4.26, check the signatures against `SignificanceManager.h` in your tree):**
+- **C++ sketch for the NPC class (4.26, the calls match `Plugins/Runtime/SignificanceManager/Source/SignificanceManager/Public/SignificanceManager.h`, not compiled):**
 
 ```cpp
 // MyGame.Build.cs: PrivateDependencyModuleNames.Add("SignificanceManager")
