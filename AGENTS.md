@@ -27,7 +27,7 @@ Mods. Each mod's `Scripts/` holds `main.lua` (code), `config.lua` (settings with
 - `mods/SNMAS_ModManager/`: Mods page on the title menu. Extra: `modstxt` (edits mods.txt), `update` (reads the update check).
 - `mods/SNMAS_Perf/`: F9 performance switches. Extra: `npcsim` (NPC route simulation).
 - `mods/SNMAS_ProfilerOverlay/`: on-screen frame and cost overlay. `main.lua` only.
-- `mods/SNMAS_QuestTracker/`: tracker scaling and more quests. `pak/` builds the 3-quest limit pak.
+- `mods/SNMAS_QuestTracker/`: tracker scaling and more quests. `pak/` builds the 3-quest limit pak. `main.lua` holds the shared table `S` and the wiring. Extra: `tracker` (scale, quest log read), `layout` (scroll area, hint), `colors`, `fill` (extra entries, log watch), `zonemap`, `probe`, `scrollkeys` (keys, Input rows).
 - `mods/SNMAS_TestDriver/`: dev only, runs `cmd.txt` input, never ships. Extra: `parse`, `levelwatch`, `loadtimer`.
 - `mods/SNMAS_UIScale/`: PageUp and PageDown scale the game UI. `main.lua` holds the shared state `S`, apply, keys and startup. Extra: `hud` (HUD anchor fix), `settingsrow` (the Options slider row).
 - `mods/shared/SNMASCommon/`: shared helpers. `SNMASCommon.lua`, `Keys.lua` (key binds), `RadioRow.lua` (settings rows), `Widgets.lua` (widget tree helpers), `names.lua`.
