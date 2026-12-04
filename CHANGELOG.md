@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+## 0.1.5-beta.1
+
+- Co-op (beta, please report how it plays): with F9 on, everything within 100 m of any player keeps full speed, and objects near another player update 30 times a second. This replaces 0.1.4's slowdown by distance to the host, which made the guest stutter. Not yet tested with a real guest.
 - Performance: NPC health bars no longer keep a 60 times a second timer running forever after the first hit. With F9 on, each hit now updates the bar and its number once and stops the timer, so the red damage trail is gone (HealthBarSnap = false keeps the old trail at a slower 20 times a second, 5 on far NPCs, stopping about 3 seconds after the last hit).
 - The mods no longer take keys the game uses.
   - UI scale: PageUp, PageDown and the reset key are unbound. PageUp and PageDown move the game's camera height again. The Options slider still works.
   - Benchmark: the start key is gone. Start it from the Video settings page. Escape or the shield's Cancel button stops a run. The waypoint record key for route authors stays unbound until you set `RecordKey` in its `config.lua`.
-  - Performance: F9 stays the default. Set `ToggleKey` in its `config.lua` to another key, or to `nil` for none.
+  - Performance: F9 stays the default. Set `ToggleKey` in its `config.lua` to another key, or to `false` for none. The key can also be changed in Esc > Options > Input.
 - Performance: townspeople no longer walk in slow motion with F9 on. Their path following now runs every frame, and their AI is slowed by the distance to the NPC, not to the spot where it spawned.
 - Performance (experimental, `NpcSim` in `SNMAS_Perf/Scripts/config.lua`, off by default): townspeople far from every player and out of sight walk their routes with the engine's movement update off. No measurable FPS gain in the test, so it stays off.
 - The README lists the known co-op problems in 0.1.4.
