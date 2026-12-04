@@ -205,23 +205,51 @@ function handlers.dump(_, w) return Dump(w[1] or "") end
 -- get <Class|Class#N|Class~text> <Path>: prints a value, read only. The path is dot separated fields, with [n] (1 based)
 -- for an array element and # for an array's length, for example PlayerInventory#, PlayerInventory[3].ItemID_ or Time.
 -- A final ? lists the struct's field names. A field name ending in _ matches the first struct field that starts with it, since the game's names end in a GUID.
+-- UObject:GetClass() reads ClassPrivate at offset 0x10 of the object, so a null object crashes the game (access violation at 0x10).
+-- pcall does not catch that, so IsValid runs first. A value without IsValid is a struct, a Lua table or a plain value.
+local function ObjectState(v)
+    if type(v) == "table" and rawget(v, "IsValid") == nil and rawget(v, "ForEachProperty") == nil then return "table" end
+    if type(v) ~= "userdata" and type(v) ~= "table" then return "plain" end
+    local ok, valid = pcall(function() return v:IsValid() end)
+    if not ok then return "struct" end
+    return valid == true and "object" or "invalid"
+end
+
+local function ListFields(v)
+    local state = ObjectState(v)
+    if state == "invalid" then return "invalid object" end
+    local names = {}
+    local function add(p) names[#names + 1] = p:GetFName():ToString() end
+    if state == "table" then
+        for k in pairs(v) do names[#names + 1] = tostring(k) end
+        table.sort(names)
+    elseif state == "struct" then
+        pcall(function() v:ForEachProperty(add) end)
+    elseif state == "object" then
+        local cls = try(function() return v:GetClass() end)
+        if cls and ObjectState(cls) == "object" then pcall(function() cls:ForEachProperty(add) end) end
+    else
+        return "not an object"
+    end
+    return table.concat(names, " ")
+end
+
 local function Field(v, name)
     local ok, r = pcall(function() return v[name] end)
     if ok and r ~= nil then return r end
-    if name:sub(-1) ~= "_" then return nil end
+    local state = ObjectState(v)
+    if name:sub(-1) ~= "_" or state == "invalid" or state == "plain" or state == "table" then return nil end
     local found
-    pcall(function()
-        v:GetClass():ForEachProperty(function(p)
-            local n = p:GetFName():ToString()
-            if not found and n:sub(1, #name) == name then found = n end
-        end)
-    end)
-    if not found then pcall(function()
-        v:ForEachProperty(function(p)
-            local n = p:GetFName():ToString()
-            if not found and n:sub(1, #name) == name then found = n end
-        end)
-    end) end
+    local function match(p)
+        local n = p:GetFName():ToString()
+        if not found and n:sub(1, #name) == name then found = n end
+    end
+    if state == "object" then
+        local cls = try(function() return v:GetClass() end)
+        if cls and ObjectState(cls) == "object" then pcall(function() cls:ForEachProperty(match) end) end
+    else
+        pcall(function() v:ForEachProperty(match) end)
+    end
     if found then ok, r = pcall(function() return v[found] end) if ok then return r end end
     return nil
 end
@@ -229,12 +257,7 @@ end
 function WalkPath(v, path)
     for part in path:gmatch("[^%.]+") do
         local name, idx = part:match("^(.-)%[(%d+)%]$")
-        if part == "?" then
-            local names = {}
-            local function add(p) names[#names + 1] = p:GetFName():ToString() end
-            if not pcall(function() v:ForEachProperty(add) end) then pcall(function() v:GetClass():ForEachProperty(add) end) end
-            return table.concat(names, " ")
-        end
+        if part == "?" then return ListFields(v) end
         if part:sub(-1) == "#" then
             local n = part:sub(1, -2)
             if n ~= "" then v = Field(v, n) end
@@ -252,6 +275,7 @@ function handlers.get(_, w)
     if not (obj and path) then return "usage: get <object> <path>" end
     local v = WalkPath(obj, path)
     if v == nil then return "nil" end
+    if ObjectState(v) == "invalid" then return "invalid object" end
     if type(v) == "userdata" then
         local full = try(function() return v:GetFullName() end)
         if type(full) == "string" then return full end

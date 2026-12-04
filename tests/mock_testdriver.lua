@@ -130,4 +130,22 @@ eq(pressed[1], "Continue", "pressbtn by text") eq(pressed[2], "BTN_SP", "pressbt
 eq(r9:find("pressbtn nothing -> no visible button", 1, true) ~= nil, true, "pressbtn no match")
 
 os.remove(MOD .. "/cmd.txt") os.remove(MOD .. "/result.txt")
+-- A null object field must not reach GetClass or GetFullName, which read the null object and crash the real game.
+local touched = {}
+local function trap(name) return function() touched[#touched + 1] = name error("access violation") end end
+local propCls = { IsValid = function() return true end }
+function propCls.ForEachProperty(_, f) for _, n in ipairs({ "Alpha", "Beta" }) do f({ GetFName = function() return { ToString = function() return n end } end }) end end
+thing.NullObj = { IsValid = function() return false end, GetClass = trap("GetClass"), GetFullName = trap("GetFullName"), ForEachProperty = trap("ForEachProperty") }
+thing.LiveObj = { IsValid = function() return true end, GetClass = function() return propCls end }
+thing.StructVal = { ForEachProperty = propCls.ForEachProperty }
+send("id 20\nget Thing#1 NullObj.?\nget Thing#1 NullObj\nget Thing#1 LiveObj.?\nget Thing#1 StructVal.?\nget Thing#1 Hour.?\n")
+loop()
+local r20 = results()
+eq(#touched, 0, "null object never touched")
+eq(r20:find("get Thing#1 NullObj.? -> invalid object", 1, true) ~= nil, true, "null object field list")
+eq(r20:find("get Thing#1 NullObj -> invalid object", 1, true) ~= nil, true, "null object value")
+eq(r20:find("get Thing#1 LiveObj.? -> Alpha Beta", 1, true) ~= nil, true, "live object field list")
+eq(r20:find("get Thing#1 StructVal.? -> Alpha Beta", 1, true) ~= nil, true, "struct field list")
+eq(r20:find("get Thing#1 Hour.? -> not an object", 1, true) ~= nil, true, "number field list")
+
 print(checks .. " checks passed")
