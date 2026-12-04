@@ -47,7 +47,11 @@ setmetatable(settings, { __index = function(_, k)
     if k == "ActionMappings" then return List(actions, "ActionName") end
     if k == "AxisMappings" then return List(axes, "AxisName") end
 end })
-function StaticFindObject(path) if path:find("Default__InputSettings", 1, true) then return settings end end
+local objects = {}
+function StaticFindObject(path)
+    if path:find("Default__InputSettings", 1, true) then return settings end
+    return objects[path]
+end
 
 local function Fresh()
     package.loaded["SNMASCommon"] = nil
@@ -167,5 +171,116 @@ os.remove(slotIni)
 
 -- Names the player writes in other styles.
 local p = C.Keys.Parse("PAGE_UP") eq(p.key, "PageUp", "snake case key") eq(C.Keys.Parse("ctrl+shift+F9").shift, true, "modifiers")
+
+-- ChordDown and AnyDown: modifiers must match exactly, a key name entry ignores modifiers.
+C = Fresh()
+local function Hold(keys) SHARED["SNMAS.test.keys"] = keys end
+Hold("F9")
+eq(C.ChordDown(nil, { key = "F9" }), true, "plain chord held")
+eq(C.ChordDown(nil, { key = "F9", ctrl = true }), false, "chord that needs Ctrl while it is up")
+Hold("F9,LeftControl")
+eq(C.ChordDown(nil, { key = "F9" }), false, "plain chord with Ctrl held does not fire")
+eq(C.ChordDown(nil, { key = "F9", ctrl = true, shift = false, alt = false }), true, "Ctrl chord")
+Hold("F9,RightShift")
+eq(C.ChordDown(nil, { key = "F9", shift = true }), true, "right Shift counts")
+eq(C.AnyDown(nil, { "F8", "F9" }), true, "any of key names")
+eq(C.AnyDown(nil, { "F8", { key = "F9", ctrl = true } }), false, "chord entry checks modifiers")
+eq(C.AnyDown(nil, { "F8", { key = "F9", shift = true } }), true, "chord entry held")
+eq(C.AnyDown(nil, {}), false, "empty list")
+Hold("")
+
+-- ReadActionMappings reads InputSettings, keeps only the wanted actions, and reports the source.
+C = Fresh()
+actions = { { name = "Wheel", key = "Insert" }, { name = "Wheel", key = "Home", shift = true }, { name = "Jump", key = "SpaceBar" } }
+local found, source = C.Keys.ReadActionMappings({ Wheel = true, Missing = true })
+eq(source, "InputSettings", "mapping source")
+eq(#found.Wheel, 2, "both Wheel chords") eq(found.Wheel[1].key, "Insert", "first key") eq(found.Wheel[2].shift, true, "second chord shift")
+eq(found.Jump, nil, "unwanted action skipped") eq(found.Missing, nil, "action with no mapping is absent")
+local savedAM = getmetatable(settings).__index
+getmetatable(settings).__index = function() return nil end
+eq(C.Keys.ReadActionMappings({ Wheel = true }), nil, "nil when no list is readable")
+getmetatable(settings).__index = savedAM
+
+-- AddDefaultMapping adds the mapping, and with opts.claim only when the claim binds.
+C = Fresh()
+actions = { { name = "Hotbar1", key = "F6" } }
+local ok, why = C.Keys.AddDefaultMapping("QT_Up", "Shift+F2")
+eq(ok, true, "mapping added") eq(why, nil, "no reason on success") eq(added[#added], "QT_Up:F2", "mapping key")
+ok, why = C.Keys.AddDefaultMapping("QT_Bad", "Bogus+F1")
+eq(ok, false, "bad chord refused") eq(why, "not a key name", "bad chord reason")
+local before = #added
+local claimOpts = { claim = { mod = "SNMAS_Test", id = "Wheel", label = "wheel", configName = "WheelKey" } }
+ok, why, r = C.Keys.AddDefaultMapping("Wheel", { key = "F6" }, claimOpts)
+eq(ok, false, "claim refuses a used key") eq(why, "in use", "claim reason") eq(r.conflict, "the game's Hotbar1 action", "claim result returned")
+eq(#added, before, "nothing added when the claim fails")
+ok, why, r = C.Keys.AddDefaultMapping("Wheel", { key = "F4" }, claimOpts)
+eq(ok, true, "claim passes a free key") eq(r.status, "bound", "claim status") eq(added[#added], "Wheel:F4", "mapping added after the claim")
+eq(binds.F4, nil, "an external claim registers no key bind")
+local savedSettings = objects
+function StaticFindObject() return nil end
+eq(select(2, C.Keys.AddDefaultMapping("X", "F3")), "InputSettings not found", "no settings object")
+function StaticFindObject(path)
+    if path:find("Default__InputSettings", 1, true) then return settings end
+    return objects[path]
+end
+
+-- AddInputRow copies the page's row.
+local nextAddr = 100
+local function Widget(name, class)
+    nextAddr = nextAddr + 1
+    local o, addr = { kids = {}, texts = {} }, nextAddr
+    o.IsValid = function() return true end
+    o.GetAddress = function() return addr end
+    o.GetFName = function() return { ToString = function() return name end } end
+    o.GetClass = function() return { IsValid = function() return true end, name = class,
+        GetFName = function() return { ToString = function() return class end } end } end
+    o.GetChildrenCount = function() return #o.kids end
+    o.GetChildAt = function(_, i) return o.kids[i + 1] end
+    o.AddChild = function(_, c) o.kids[#o.kids + 1] = c c.parent = o end
+    o.GetParent = function() return o.parent end
+    o.SetText = function(_, t) o.text = t end
+    return o
+end
+local page = Widget("Page", "InputSettingsPage_C")
+local sampleRow = Widget("Row", "InputRow_C")
+local sampleCtl = Widget("Ctl", "StyledActionMapping_C")
+sampleCtl.ActionName = { ToString = function() return "Jump" end }
+sampleCtl.MappingGroup, sampleCtl.KeyGroup = "mg", "kg"
+page:AddChild(sampleRow) sampleRow:AddChild(sampleCtl)
+local label = Widget("LabelText", "TextBlock")
+sampleRow:AddChild(label)
+objects["/Script/UMG.Default__WidgetBlueprintLibrary"] = { IsValid = function() return true end,
+    Create = function(_, _, cls)
+        local o = Widget("New", cls.name)
+        if cls.name == "InputRow_C" then
+            o.Content1 = { SetContent = function(_, c) o.content = c end }
+            o.kids[1] = Widget("LabelText", "TextBlock")
+            o.labelText = o.kids[1]
+        else
+            o.UpdateLabel = function() o.updated = true end
+        end
+        return o
+    end }
+C = Fresh()
+eq(C.Keys.AddInputRow(page, "QT_Up", "Scroll up", { onlyExisting = true }), false, "onlyExisting does not create")
+eq(#page.kids, 1, "page unchanged")
+eq(C.Keys.AddInputRow(page, "QT_Up", "Scroll up"), true, "row created")
+eq(#page.kids, 2, "row added to the page")
+local row = page.kids[2]
+eq(row.labelText.text, "Scroll up", "row label text") eq(row.Label, "Scroll up", "row label variable")
+eq(row.content.ActionName, "QT_Up", "control action") eq(row.content.MappingGroup, "mg", "control mapping group")
+eq(row.content.updated, true, "control label updated")
+local ctl = Widget("Ctl2", "StyledActionMapping_C")
+ctl.ActionName = { ToString = function() return "QT_Up" end }
+row:AddChild(ctl)
+eq(C.Keys.AddInputRow(page, "QT_Up", "Renamed"), true, "existing row found")
+eq(#page.kids, 2, "no second row")
+eq(row.labelText.text, "Scroll up", "existing row keeps its label by default")
+eq(C.Keys.AddInputRow(page, "QT_Up", "Renamed", { relabelExisting = true }), true, "existing row relabelled")
+eq(row.labelText.text, "Renamed", "relabelled text") eq(row.Label, "Renamed", "relabelled variable")
+eq(C.Keys.AddInputRow(page, "QT_Up", "x", { onlyExisting = true }), true, "onlyExisting finds the row")
+eq(C.Keys.AddInputRow(Widget("Empty", "InputSettingsPage_C"), "A", "a"), false, "page with no row to copy")
+objects["/Script/UMG.Default__WidgetBlueprintLibrary"] = nil
+eq(C.Keys.AddInputRow(page, "Other", "o"), false, "no widget library")
 print = realPrint
 print(checks .. " checks passed")

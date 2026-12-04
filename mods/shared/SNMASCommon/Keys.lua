@@ -8,8 +8,8 @@
 --   An action listed in Input.ini replaces that action's defaults. An axis works the same way.
 --   A mapping with an unset modifier matches with any modifier, so a plain key conflicts with the same key plus Ctrl.
 return function(C)
-local Names, log, try = C.Names, C.log, C.try
-local UEHelpers = C.UEHelpers
+local Names, log, try, Valid, Name = C.Names, C.log, C.try, C.Valid, C.Name
+local UEHelpers, W = C.UEHelpers, C.Widgets
 local K = {}
 
 local REGISTRY, WARNED, NEXT_WARN = "SNMAS.keys.claims", "SNMAS.keys.warned", "SNMAS.keys.nextWarn"
@@ -212,17 +212,39 @@ local function LiveChords(action)
     return out
 end
 
+-- The mappings of the actions in set ({ [action] = true }), as { [action] = { { key, shift, ctrl, alt }, ... } },
+-- then the source name. InputSettings comes first because AutoSettings stores a rebind there. PlayerInput.ActionMappings
+-- is not readable in this build. Returns nil when neither list can be read.
+function K.ReadActionMappings(set)
+    local pc, settings = UEHelpers.GetPlayerController(), Settings()
+    local pi = Valid(pc) and try(function() return pc.PlayerInput end)
+    for _, src in ipairs({
+        { "InputSettings", settings and try(function() return settings.ActionMappings end) },
+        { "PlayerInput", Valid(pi) and try(function() return pi.ActionMappings end) },
+    }) do
+        local arr = src[2]
+        if arr and type(try(function() return arr.ForEach end)) == "function" then
+            local found = {}
+            pcall(function()
+                arr:ForEach(function(_, elem)
+                    local m = elem:get()
+                    local action = try(function() return m.ActionName:ToString() end)
+                    local key = try(function() return m.Key.KeyName:ToString() end)
+                    if set[action] and key then
+                        local list = found[action] or {}
+                        found[action] = list
+                        list[#list + 1] = { key = key, shift = try(function() return m.bShift end) == true,
+                            ctrl = try(function() return m.bCtrl end) == true, alt = try(function() return m.bAlt end) == true }
+                    end
+                end)
+            end)
+            return found, src[1]
+        end
+    end
+    return nil
+end
+
 -- Pressing ------------------------------------------------------------------------------------------------------
-
-local function ModDown(pc, name)
-    return C.KeyDown(pc, "Left" .. name) or C.KeyDown(pc, "Right" .. name)
-end
-
--- Shift, Ctrl and Alt must match the chord exactly. The test driver's fake keys count too.
-local function ChordDown(pc, c)
-    if not C.KeyDown(pc, c.key) then return false end
-    return ModDown(pc, "Control") == c.ctrl and ModDown(pc, "Shift") == c.shift and ModDown(pc, "Alt") == c.alt
-end
 
 local function KeyEnum(name)
     if type(Key) ~= "table" then return nil end
@@ -265,63 +287,60 @@ end
 
 -- Input page rows -------------------------------------------------------------------------------------------------
 
-local function Name(o)
-    return try(function() return o:GetFName():ToString() end) or ""
-end
-local function ClassName(w) return Name(try(function() return w:GetClass() end)) end
-
-local function FindChild(w, pred, depth)
-    if depth > 14 or not (w and try(function() return w:IsValid() end)) then return nil end
-    if depth > 0 and pred(w) then return w end
-    local tree = try(function() return w.WidgetTree end)
-    local inner = tree and try(function() return tree.RootWidget end)
-    if inner and try(function() return inner:IsValid() end) then return FindChild(inner, pred, depth + 1) end
-    local n = try(function() return w:GetChildrenCount() end) or 0
-    for i = 0, n - 1 do
-        local found = FindChild(try(function() return w:GetChildAt(i) end), pred, depth + 1)
-        if found then return found end
-    end
-    return nil
+local function RowOf(page, ctl)
+    return W.Find(page, function(w)
+        return W.ClassName(w) == Names.InputRowClass.name and W.Find(w, function(x) return C.Addr(x) == C.Addr(ctl) end) ~= nil
+    end)
 end
 
-local function Valid(o) return o ~= nil and try(function() return o:IsValid() end) == true end
+local function SetRowLabel(row, label)
+    pcall(function() row[Names.RowLabelVariable.name] = FText(label) end)
+    local tb = W.Find(row, function(w) return Name(w) == Names.RowLabelText.name end)
+    if tb then pcall(function() tb:SetText(FText(label)) end) end
+    return tb
+end
 
--- Copies the page's own rebind row, as SNMAS_LoadoutWheel does. Returns true when the row exists.
-local function AddRow(page, h)
-    local sample = FindChild(page, function(w) return ClassName(w) == Names.ActionMappingClass.name end, 0)
-    local sampleRow = sample and FindChild(page, function(w)
-        return ClassName(w) == Names.InputRowClass.name
-            and FindChild(w, function(x) return x:GetAddress() == sample:GetAddress() end, 0) ~= nil
-    end, 0)
+-- Adds a rebind row for action to an Input page by copying the page's own row. Returns true when the row exists
+-- afterwards, false when the page cannot be copied yet. opts:
+--   onlyExisting     never create a row, only report whether one exists
+--   relabelExisting  set the label on a row that already exists
+--   verbose          log why a copy failed (the poll in this file retries, so it stays quiet)
+function K.AddInputRow(page, action, label, opts)
+    opts = opts or {}
+    local function fail(fmt, ...) if opts.verbose then log(fmt, ...) end return false end
+    local sample = W.Find(page, W.ClassIs(Names.ActionMappingClass.name))
+    local sampleRow = sample and RowOf(page, sample)
     local wbl = StaticFindObject(Names.WidgetBlueprintLibrary.name)
-    if not (Valid(wbl) and sample and sampleRow) then return false end
-    if FindChild(page, function(w) return try(function() return w.ActionName:ToString() end) == h.action end, 0) then return true end
+    if not (Valid(wbl) and sample and sampleRow) then return fail("input page has no rebind row to copy yet") end
+    local existing = W.Find(page, function(w) return try(function() return w.ActionName:ToString() end) == action end)
+    if existing then
+        local old = opts.relabelExisting and RowOf(page, existing)
+        if old then SetRowLabel(old, label) end
+        return true
+    end
+    if opts.onlyExisting then return false end
     local parent = try(function() return sampleRow:GetParent() end)
     local world, pc = UEHelpers.GetWorld(), UEHelpers.GetPlayerController()
     local row = try(function() return wbl:Create(world, sampleRow:GetClass(), pc) end)
     local ctl = try(function() return wbl:Create(world, sample:GetClass(), pc) end)
-    if not (Valid(parent) and Valid(row) and Valid(ctl)) then return false end
-    local function label()
-        pcall(function() row[Names.RowLabelVariable.name] = FText(h.label) end)
-        local tb = FindChild(row, function(w) return Name(w) == Names.RowLabelText.name end, 0)
-        if tb then pcall(function() tb:SetText(FText(h.label)) end) end
-    end
-    label()
-    pcall(function() ctl.ActionName = FName(h.action) end)
+    if not (Valid(parent) and Valid(row) and Valid(ctl)) then return fail("could not create the %s row", action) end
+    SetRowLabel(row, label)
+    pcall(function() ctl.ActionName = FName(action) end)
     pcall(function() ctl.MappingGroup = sample.MappingGroup end)
     pcall(function() ctl.KeyGroup = sample.KeyGroup end)
     local slotOk = pcall(function() row.Content1:SetContent(ctl) end)
     if not slotOk then
-        local ns = FindChild(row, function(w) return ClassName(w) == "NamedSlot" end, 0)
+        local ns = W.Find(row, W.ClassIs("NamedSlot"))
         slotOk = ns and pcall(function() ns:SetContent(ctl) end)
     end
     pcall(function() parent:AddChild(row) end)
     pcall(function() ctl:UpdateLabel() end)
+    -- The row's PreConstruct copies its Label variable over the text when it is first drawn.
     ExecuteInGameThreadAfterFrames(2, function()
-        if Valid(row) then label() end
+        if Valid(row) then SetRowLabel(row, label) end
         if Valid(ctl) then pcall(function() ctl:UpdateLabel() end) end
     end)
-    log("added input row %s", h.label)
+    log("added input row %s (%s)", label, slotOk and "ok" or "no slot")
     return true
 end
 
@@ -333,7 +352,7 @@ local function AddRows()
         if Valid(page) and path:find("/Engine/Transient", 1, true) then
             found = true
             for _, h in ipairs(claims) do
-                if h.row and not AddRow(page, h) then all = false end
+                if h.row and not K.AddInputRow(page, h.action, h.label) then all = false end
             end
         end
     end
@@ -364,7 +383,7 @@ local function Poll()
     for _, h in ipairs(claims) do
         local down = false
         if not h.external then
-            for _, c in ipairs(h.live) do if ChordDown(pc, c) then down = true end end
+            for _, c in ipairs(h.live) do if C.ChordDown(pc, c) then down = true end end
         end
         if down and not h.wasDown then Fire(h) end
         h.wasDown = down
@@ -411,6 +430,28 @@ local function ClearAction(settings, action)
             shift = m.bShift == true, ctrl = m.bCtrl == true, alt = m.bAlt == true }) end
     end)
     for _, m in ipairs(old) do pcall(function() settings:RemoveActionMapping(m, false) end) end
+end
+
+-- Adds the game action mapping action -> chord (a chord table or a string such as "Shift+Two") to InputSettings.
+-- Returns true, or false and a reason. opts.claim is a Claim spec without chord fields (mod, id, label, configName).
+-- With it the mapping is added only when Claim binds the chord, and a third value returns Claim's result.
+function K.AddDefaultMapping(action, chord, opts)
+    if type(chord) == "string" then chord = K.Parse(chord) end
+    if not chord then return false, "not a key name" end
+    local settings = Settings()
+    if not settings then return false, "InputSettings not found" end
+    local claim
+    if opts and opts.claim then
+        local spec = {}
+        for k, v in pairs(opts.claim) do spec[k] = v end
+        spec.action, spec.external, spec.default = spec.action or action, true, spec.default or K.Format(chord)
+        spec.onPress = spec.onPress or function() end
+        claim = K.Claim(spec)
+        if claim.status ~= "bound" then return false, "in use", claim end
+    end
+    local ok, err = pcall(function() settings:AddActionMapping(Mapping(action, chord), true) end)
+    if not ok then return false, tostring(err), claim end
+    return true, nil, claim
 end
 
 -- spec:

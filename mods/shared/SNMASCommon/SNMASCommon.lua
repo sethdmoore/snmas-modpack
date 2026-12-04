@@ -164,6 +164,27 @@ function C.KeyDown(pc, keyName)
     return false
 end
 
+-- True when the chord ({ key, shift, ctrl, alt }) is held. Shift, Ctrl and Alt must match exactly, so a rebind to a
+-- plain key does not also fire with a modifier held.
+function C.ChordDown(pc, chord)
+    if not C.KeyDown(pc, chord.key) then return false end
+    local function mod(a, b) return C.KeyDown(pc, a) or C.KeyDown(pc, b) end
+    return mod("LeftShift", "RightShift") == (chord.shift == true) and mod("LeftControl", "RightControl") == (chord.ctrl == true)
+        and mod("LeftAlt", "RightAlt") == (chord.alt == true)
+end
+
+-- True when any entry of list is held. An entry is a key name (modifiers ignored) or a chord table.
+function C.AnyDown(pc, list)
+    for _, k in ipairs(list) do
+        if type(k) == "table" then
+            if C.ChordDown(pc, k) then return true end
+        elseif C.KeyDown(pc, k) then
+            return true
+        end
+    end
+    return false
+end
+
 -- Console variables. The value found before the first change is kept in a shared variable named by
 -- saveKey, so turning off restores it even after a hot reload. An entry is a name (set to 1) or
 -- { name, value } for a float.
@@ -288,7 +309,7 @@ function C.ShowMessage(text, color)
     Show(text, color, 1)
 end
 
-C.Keys = dofile(here .. "/Keys.lua")(C)
 C.Widgets = dofile(here .. "/Widgets.lua")(C)
+C.Keys = dofile(here .. "/Keys.lua")(C)
 
 return C
