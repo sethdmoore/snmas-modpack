@@ -79,7 +79,7 @@ return {
         how = "NpcSim only replays NPCs whose data asset's BehaviorTree has this name",
     },
     NpcBehaviorTree = {
-        kind = "property", name = "BehaviorTree", asset = "/Game/Data/AI/NPC/PrimaryDataAssets/PrimaryData_NPC_Stats",
+        kind = "property", name = "BehaviorTree", asset = "/Game/Data/AI/PrimaryData_AI_Stats",
         how = "read from the NPC's DataAsset to tell a townsperson from other AI",
     },
     NpcDataAsset = {
