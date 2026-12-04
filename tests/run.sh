@@ -158,4 +158,6 @@ other "SNMAS_QuestTracker mock" tests/mock_questtracker.lua mods/SNMAS_QuestTrac
 other "SNMAS_ProfilerOverlay mock" tests/mock_profileroverlay.lua
 other "SNMAS_Perf NPC route simulation mock" tests/mock_npcsim.lua
 
+bash "$REPO/tests/size.sh" || fail=1
+
 exit $fail

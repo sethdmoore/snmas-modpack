@@ -27,25 +27,7 @@
 
 ## Layout
 
-- `mods/SNMAS_<Name>/Scripts/` holds one UE4SS mod. Each has three files.
-  - `main.lua` is the mod's code.
-  - `config.lua` holds the settings, with their defaults.
-  - `names.lua` lists every game name the mod uses, with its kind, its asset and how the code uses it. `just verify` checks each name against the installed game. The code reads names from this file, so the list lives in one place.
-- Some tests check defaults. `tests/run.sh` fails if an option such as `HealthBarTimer` or `NetUpdateByDistance` changes its default.
-- `mods/shared/SNMASCommon/` holds helpers the mods share, and its own `names.lua`. It installs as `Mods/shared/SNMASCommon`.
-- `mods/SNMAS_TestDriver/` is for development only. It never ships, and `just install-dev` skips it. It runs scripted input and checks from `cmd.txt`, for agents.
-- `native/` holds the native module.
-  - `SNMAS_Native/src/` has the C sources of the shipped DLL. `SNMAS_Native/zig/` has a Zig port built in ReleaseSafe, where `mem.zig` is the only reader of game memory. `NATIVE_LANG=zig native/build.sh` builds it. It replaces the C sources once it passes in game.
-  - `test.sh` runs the zig tests (`just native-test`).
-  - `build.sh` builds the DLL, and `verify.sh` checks that the build is reproducible.
-  - `normalize_pe.py` is called by `build.sh`.
-- `tests/` holds `run.sh`, which runs `mock.lua` and the `mock_*.lua` files. The mocks stand in for game objects, so the tests need no game.
-- `tools/` holds helper scripts. `dev-install.sh` links the mods into the game. `verify_names.py` checks the game names. `check-ps1.sh` checks the PowerShell scripts without PowerShell. The rest support profiling and driving the game.
-- `build/` packages the zip (`package.sh`), builds the quest delta (`quest_delta.py`) and writes `docs/INSTALL.txt` (`gen_install_txt.py`).
-- `windows/` holds `installer.ps1` and `uninstaller.ps1`, the scripts the player runs.
-- `linux/` holds `install.sh`, `uninstall.sh` and `common.sh`, the Linux equivalents. The zip puts the first two at the top. `--game` and `--steam` point them at a fake game folder for tests.
-- `docs/` holds `developer-notes.md`, `INSTALL.txt` (it ships in the zip), `loadout-wheel.md` and `clips/`, the images for the README.
-- `dist/` and `native/SNMAS_Native/dlls/` are build output. Git ignores them.
+The folder map is in [AGENTS.md](AGENTS.md#where-things-are).
 
 ## Workflow
 

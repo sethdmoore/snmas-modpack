@@ -1,6 +1,84 @@
 # Agent guide
 
-Mods for Swords 'n Magic and Stuff (Unreal Engine 4.26): UE4SS Lua mods in `mods/`, a native C DLL in `native/`. Layout and commands are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Mods for Swords 'n Magic and Stuff (Unreal Engine 4.26): UE4SS Lua mods in `mods/`, a native C DLL in `native/`. Setup and commands are in [CONTRIBUTING.md](CONTRIBUTING.md). The folder map is below.
+
+## Where things are
+
+Top-level folders:
+
+- `mods/` holds the UE4SS Lua mods, one folder each, and `shared/SNMASCommon`.
+- `native/` holds the native DLL. Its layout is listed below.
+- `tests/` holds the offline mock tests and the size check. They need no game.
+- `tools/` holds scripts that drive, profile and check the game.
+- `build/` packages the zip and writes `docs/INSTALL.txt`.
+- `linux/` holds the Linux installer and uninstaller. `windows/` holds the PowerShell ones.
+- `docs/` holds developer notes, porting notes, `INSTALL.txt` and the README images.
+- `config/` holds `Engine.ini.override`, the engine loading budgets.
+- `.github/workflows/` holds `native.yml`, which builds and verifies the native DLL.
+- Root: `justfile` (recipes), `build.cmd` (generated Windows fallback), `CHANGELOG.md`, `CONTRIBUTING.md`, `VERSION`.
+- `dist/` and `native/SNMAS_Native/dlls/` are build output. Git ignores them.
+
+Mods. Each mod's `Scripts/` holds `main.lua` (code), `config.lua` (settings with defaults) and `names.lua` (game names). The lines below name only the extra files.
+
+- `mods/SNMAS_Benchmark/`: camera flyover benchmark. Extra: `path` (spline), `terrain` (flight plan), `routes`, `stats`, `settingsui`, `state`.
+- `mods/SNMAS_Diagnostics/`: F4 to F8 tools for finding what loads the game thread. Extra: `timeofday`, `weather`.
+- `mods/SNMAS_LoadoutScroll/`: keeps wheel loadout bindings from scrolling menus. `main.lua` only.
+- `mods/SNMAS_LoadoutWheel/`: radial loadout wheel. Extra: `icons` and `itemicons`, both generated. `tools/` has their generators.
+- `mods/SNMAS_ModManager/`: Mods page on the title menu. Extra: `modstxt` (edits mods.txt), `update` (reads the update check).
+- `mods/SNMAS_Perf/`: F9 performance switches. Extra: `npcsim` (NPC route simulation).
+- `mods/SNMAS_ProfilerOverlay/`: on-screen frame and cost overlay. `main.lua` only.
+- `mods/SNMAS_QuestTracker/`: tracker scaling and more quests. `pak/` builds the 3-quest limit pak.
+- `mods/SNMAS_TestDriver/`: dev only, runs `cmd.txt` input, never ships. Extra: `parse`, `levelwatch`, `loadtimer`.
+- `mods/SNMAS_UIScale/`: PageUp and PageDown scale the game UI. `main.lua` only.
+- `mods/shared/SNMASCommon/`: shared helpers. `SNMASCommon.lua`, `Keys.lua` (key binds), `RadioRow.lua` (settings rows), `names.lua`.
+
+Tests:
+
+- `tests/run.sh`: runs every mock below, then `size.sh`. Also fails when a default such as `HealthBarTimer` changes.
+- `tests/mock.lua`: Perf and Diagnostics checks, switched by `MOCK_*` variables.
+- `tests/mock_benchmark.lua`: SNMAS_Benchmark.
+- `tests/mock_keybinds.lua`: the shared key bind helper.
+- `tests/mock_levelwatch.lua`: SNMAS_TestDriver level watch.
+- `tests/mock_loadoutscroll.lua`: SNMAS_LoadoutScroll.
+- `tests/mock_loadoutwheel.lua`: SNMAS_LoadoutWheel.
+- `tests/mock_modmanager.lua`: SNMAS_ModManager.
+- `tests/mock_npcsim.lua`: SNMAS_Perf NPC route simulation.
+- `tests/mock_profileroverlay.lua`: SNMAS_ProfilerOverlay.
+- `tests/mock_questtracker.lua`: SNMAS_QuestTracker.
+- `tests/mock_testdriver.lua`: SNMAS_TestDriver.
+- `tests/mock_uiscale.lua`: SNMAS_UIScale.
+- `tests/size.sh`: fails when a hand-written source file is over 600 lines.
+- `tests/size-allow.txt`: files allowed over 600 lines, each with its maximum count.
+
+Tools:
+
+- `tools/game.sh`: status, launch, quit and watch for the game. Watch reports the first crash.
+- `tools/drive.sh`: sends commands to SNMAS_TestDriver, then screenshots the game.
+- `tools/continue.sh`: goes from the title screen into the world.
+- `tools/coop.sh`: fakes a second local player for co-op tests.
+- `tools/clip.sh`: records a README demo clip.
+- `tools/dev-install.sh`: links the mods into the game for hot reload.
+- `tools/after_update.py`: runs every breakage check after a game update.
+- `tools/verify_names.py`: checks each `names.lua` against the installed game.
+- `tools/uasset.py`: reads cooked `.uasset` headers for `verify_names.py`.
+- `tools/manifest_json.lua`: prints a `names.lua` as JSON for `verify_names.py`.
+- `tools/game-baseline.json`: hashes of the recorded install, from `just record-baseline`.
+- `tools/check-ps1.sh`: static checks on the PowerShell scripts.
+- `tools/prof-collect.sh`: collects profiler windows into a results file.
+- `tools/prof-window.sh`: prints profiler windows logged since a byte offset.
+- `tools/prof-analyze.py`: averages each label in a profiler results file.
+- `tools/scan_test.c`: runs `scan.h` against the game exe on Linux.
+- `tools/virustotal.sh`: prints a file's sha256 and its VirusTotal link. Sends nothing.
+
+Native:
+
+- `native/SNMAS_Native/src/`: C sources of the shipped DLL.
+- `native/SNMAS_Native/zig/`: Zig port. `mem.zig` is the only reader of game memory.
+- `native/SNMAS_Native/native.cfg`: profiler hook switches, read once at game start.
+- `native/build.sh`: reproducible DLL build with zig. Calls `normalize_pe.py`.
+- `native/test.sh`: zig tests on Linux (`just native-test`).
+- `native/verify.sh`: builds at two paths and fails unless the hashes match.
+- `native/licenses/`: third-party license texts and source lists.
 
 ## After a game update
 
@@ -16,3 +94,10 @@ Mods for Swords 'n Magic and Stuff (Unreal Engine 4.26): UE4SS Lua mods in `mods
 - Stay out of the shared checkout when another agent drives the game. Work in a git worktree.
 - No sudo, no installs. Write only in the repo and `~/.cache/snmas-mods`.
 - Engine claims need the 4.26 source in `~/.cache/snmas-mods/ue-4.26`. UE4SS claims need `~/.cache/snmas-mods/re-ue4ss-src`. There is no UE5 source locally, so mark any UE5 statement "not verified against UE5 source".
+- Lua that more than one mod could use lives in `mods/shared/SNMASCommon`. Check there before writing a helper, and put a new shared helper there.
+- Hand-written files stay under 600 lines. `tests/size.sh` enforces it. Generated files, whose first line says "Generated", are exempt.
+- Work in a git worktree on a branch named `wt/<task>`. Never move `main`: no `git update-ref`, `git branch -f` or `git push . <x>:main`. The main session reviews and merges.
+- The game loads mods straight from the main checkout through symlinks in its `ue4ss/Mods` folder. What sits in the main checkout is what Seth plays.
+- Every player-facing change adds a CHANGELOG line. Every verified performance win gets a section in `docs/developer-notes.md`.
+- Third-party code ships with its license text and a source link.
+- Before you stop, update the "Last result" and "Next step" lines of the task note your brief names.
