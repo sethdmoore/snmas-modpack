@@ -45,7 +45,12 @@ Threading rules, said once:
 - **Fix in the project:**
   - Blueprint: untick "Start with Tick Enabled" on every actor and component that has no Tick event and does not need one. Start with the prop classes above.
   - Blueprint: give `BP_Plant_C`, `BP_AI_Character` and its children a `PrimaryActorTick.TickInterval` (0.15 to 0.25 s was safe in the mods). Replace tick logic with timers or events where possible.
-  - Keep `RPGCharacterMovementComponent` at 0.066 s at most. Longer intervals let NPCs fall through floors.
+  - Keep `RPGCharacterMovementComponent` at 0.066 s at most. Why, from the 4.26 source (`Engine/Private/Components/CharacterMovementComponent.cpp`):
+    - A tick with an interval gets the real time since its last tick (`FTickFunction::CalculateDeltaTime`, `Engine/Private/TickTaskManager.cpp`), so NPCs walk at the right speed at any rate.
+    - `GetSimulationTimeStep` cuts that time into steps of at most `MaxSimulationTimeStep` (0.05 s by default), so a walking NPC does about 20 floor sweeps per second at any interval above 0.05 s. An interval saves steps only against a high frame rate (144 steps per second at 144 FPS). Past 0.066 s the saving stops growing.
+    - After `MaxSimulationIterations` (8) steps the rest of the time goes in one large step. At intervals near 0.4 s and above that step can pass through a floor.
+    - Movement smoothing (`SmoothClientPosition`) runs only for network proxies on clients, and on a listen server for remote players. A host or solo NPC at 15 Hz moves its mesh in visible steps up close.
+  - C++ option for near NPCs: tick movement at a fixed 20 Hz for every NPC and move only the mesh every frame, blending from the last movement position to the current one. This is fixed timestep with render interpolation ([Gaffer on Games, Fix Your Timestep](https://gafferongames.com/post/fix_your_timestep/)). The engine already does the same mesh offset for network proxies in `SmoothClientPosition`, so its code is the model.
   - C++ option: a small manager that sets `TickInterval` per actor by distance to the nearest player, with hysteresis so objects at the edge do not flip.
 - **In UE5:**
   - 4.26 first. The Significance Manager plugin exists in 4.26 ([4.26 API](https://docs.unrealengine.com/4.26/API/Plugins/SignificanceManager/USignificanceManager/index.html)). Enable the plugin, add the `SignificanceManager` module to `Build.cs`, register each object with a significance function and an optional post callback, and call `Update` once per frame with every player's view. The project decides what each significance level does ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/significance-manager-in-unreal-engine)).
