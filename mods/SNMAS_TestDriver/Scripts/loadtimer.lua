@@ -14,6 +14,7 @@ function M.Start(Config, log)
     local saved = nil
     local possessed = false
     local sampleLeft, frameLeft = 0, 0
+    local StartFrames, StopFrames
     local GS = UEHelpers.GetGameplayStatics and UEHelpers.GetGameplayStatics()
 
     local function mark(what) log("LOADTIMER %s", what) end
@@ -46,6 +47,7 @@ function M.Start(Config, log)
     pcall(function()
         RegisterLoadMapPreHook(function()
             armed, possessed, sampleLeft, frameLeft = true, false, 0, 0
+            StopFrames()
             mark("LoadMap pre")
             if Config.LoadWindow then Widen() end
         end)
@@ -68,6 +70,7 @@ function M.Start(Config, log)
                 armed, possessed = false, true
                 sampleLeft, frameLeft = Config.SampleSeconds, Config.FrameSeconds
                 Restore()
+                StartFrames()
             end
         end
         if saved and armed then
@@ -87,8 +90,12 @@ function M.Start(Config, log)
 
     -- Frame stats per second for FrameSeconds after possession.
     local acc, frames, over, worst = 0, 0, 0, 0
-    LoopInGameThreadWithDelay(1, function()
-        if not possessed or frameLeft <= 0 then return end
+    local frameLoop = nil
+    StopFrames = function()
+        if frameLoop then CancelDelayedAction(frameLoop) frameLoop = nil end
+    end
+    local function FrameStep()
+        if not possessed or frameLeft <= 0 then return StopFrames() end
         local dt = try(function()
             local w = UEHelpers.GetWorld()
             if not (w and w:IsValid()) then return nil end
@@ -103,8 +110,15 @@ function M.Start(Config, log)
             frameLeft = frameLeft - 1
             log("LOADTIMER frames n=%d over10ms=%d worst=%.0fms", frames, over, worst)
             acc, frames, over, worst = 0, 0, 0, 0
+            if frameLeft <= 0 then StopFrames() end
         end
-    end)
+    end
+    -- A 1 ms loop costs a callback per frame, so it only exists from possession until the stats window ends.
+    StartFrames = function()
+        StopFrames()
+        acc, frames, over, worst = 0, 0, 0, 0
+        if frameLeft > 0 then frameLoop = LoopInGameThreadWithDelay(1, function() pcall(FrameStep) end) end
+    end
     if Config.LevelWatch then
         local ok2, lw = pcall(dofile, debug.getinfo(1, "S").source:gsub("^@", ""):gsub("loadtimer%.lua$", "levelwatch.lua"))
         if ok2 then lw.Start(Config, log, function() return possessed and frameLeft > 0 end) end

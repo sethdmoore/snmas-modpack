@@ -16,6 +16,7 @@ function UI.Install(env)
     local SetLabel, SetButtonText, SetSelected, SetMinWidth = T.SetRowLabel, T.SetButtonText, T.SetSelected, T.SetMinWidth
     local rows = {} -- id -> { row, button, text, wasDown }
     local addedTo = {}
+    local pages = {} -- page address -> page, for the visibility probe
     local ctl = {}
 
     local W = C.Widgets
@@ -100,6 +101,7 @@ function UI.Install(env)
             rows[spec.id] = entry
         end
         addedTo[key] = true
+        pages[key] = page
         local function reapply()
             for _, m in ipairs(made) do
                 SetLabel(m.row, m.label)
@@ -215,7 +217,7 @@ function UI.Install(env)
 
     -- Calls onPress(id) once for each button pressed and released since the last poll. Choice rows call
     -- env.onChoice themselves.
-    function ctl.Poll(onPress)
+    local function PollRows(onPress)
         for id, r in pairs(rows) do
             if r.group then
                 r.group.Poll()
@@ -226,6 +228,18 @@ function UI.Install(env)
             end
         end
     end
+
+    -- True while any page that holds our rows is visible.
+    local function AnyPageVisible()
+        for key, page in pairs(pages) do
+            if not page:IsValid() then pages[key] = nil
+            elseif UI.AllVisible(page) then return true end
+        end
+        return false
+    end
+
+    -- Idle cost is the probe once per ProbePolls polls, not a visibility walk for every button on every poll.
+    ctl.Poll = C.IdleGate(Config.ProbePolls or 10, AnyPageVisible, PollRows)
 
     return ctl
 end

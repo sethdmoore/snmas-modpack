@@ -310,6 +310,26 @@ function C.ShowMessage(text, color)
     Show(text, color, 1)
 end
 
+-- Wraps a poll that is only useful while something is on screen. probe() is the cheap-ish check (a few UObject
+-- calls) and runs once per `every` calls, poll() runs only after probe last said true. The call after probe turns
+-- false still polls, so a press that ended as the page closed is seen as before. Opening is noticed up to `every`
+-- calls late. A native hook on the page's construct and destruct would replace the probe.
+function C.IdleGate(every, probe, poll)
+    local count, live = every, false
+    return function(...)
+        count = count + 1
+        if count >= every then
+            count = 0
+            local was = live
+            live = probe() and true or false
+            if not live and not was then return end
+        elseif not live then
+            return
+        end
+        return poll(...)
+    end
+end
+
 C.Widgets = dofile(here .. "/Widgets.lua")(C)
 C.Keys = dofile(here .. "/Keys.lua")(C)
 

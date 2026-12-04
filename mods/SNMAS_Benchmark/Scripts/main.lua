@@ -98,8 +98,10 @@ local recordKey = Config.RecordKey and C.Keys.Claim({
 })
 
 local function Poll()
-    local _, pc = C.PlayerObjects()
-    if S.bench and S.CancelRequested(pc) then S.Stop("cancelled") end
+    if S.bench then
+        local _, pc = C.PlayerObjects()
+        if S.CancelRequested(pc) then S.Stop("cancelled") end
+    end
     if S.UIControl then S.UIControl.Poll(S.OnRowPress) end
     local req = C.ReadFile(S.REQUEST_FILE)
     if req then

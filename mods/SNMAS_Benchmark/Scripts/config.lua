@@ -50,6 +50,8 @@ return {
     StarterLowPassLengthCm = 30000,
     StarterPitchDeg = -8,
     PollMs = 50,
+    -- The settings page is checked for visibility once per this many polls, so opening it is noticed within PollMs times this.
+    ProbePolls = 10,
     ShowMessages = true,
     MessageSeconds = 6,
 }

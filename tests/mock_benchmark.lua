@@ -220,8 +220,9 @@ local KSL = {
 }
 local soundCleared = 0
 local GS = { GetRealTimeSeconds = function() return now end, ClearSoundMixClassOverride = function() soundCleared = soundCleared + 1 end }
+local uehCalls = 0
 package.preload.UEHelpers = function() return {
-    GetPlayer = function() return pawn end, GetPlayerController = function() return pc end,
+    GetPlayer = function() uehCalls = uehCalls + 1 return pawn end, GetPlayerController = function() uehCalls = uehCalls + 1 return pc end,
     GetWorld = function() return world end, GetKismetSystemLibrary = function() return KSL end,
     GetGameplayStatics = function() return GS end,
 } end
@@ -438,6 +439,18 @@ C.Keys.Reset()
 dofile(MOD .. "/Scripts/main.lua")
 eq(liveShield.valid, false, "reload removes the shield")
 eq(lastView(), "Pawn", "reload restores the view") eq(liveCam.valid, false, "reload destroys the camera") eq(cvars["t.MaxFPS"], 140, "reload restores the cap") eq(ignoreMove, 0, "reload releases input") eq(pawn.bCanBeDamaged, true, "reload restores damage")
+
+-- Idle Benchmark polls (the last loop registered, the shared key poll is another) reach no game object.
+os.remove(MOD .. "/request.txt")
+local findAll = FindAllOf
+local findCalls = 0
+function FindAllOf(...) findCalls = findCalls + 1 return findAll(...) end
+uehCalls = 0
+local benchPoll = loops[#loops]
+for _ = 1, 200 do benchPoll() end
+eq(uehCalls, 0, "200 idle polls look up no player")
+eq(findCalls, 0, "200 idle polls call no FindAllOf")
+FindAllOf = findAll
 
 -- The menu button starts after a countdown.
 local before = #cams
