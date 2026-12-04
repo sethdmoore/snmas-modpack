@@ -1,0 +1,12 @@
+Third-party code in SNMAS_Native/dlls/main.dll (the Zig build)
+
+- Zig standard library and compiler-rt (memcpy, memset, ___chkstk_ms)
+  - License: MIT, text in zig-LICENSE.txt
+  - Source: https://github.com/ziglang/zig (tag 0.17.1, lib/std and lib/compiler_rt)
+- mingw-w64 import libraries for kernel32 and winhttp, which Zig generates from the .def files under lib/libc/mingw
+  - License: text in mingw-w64-COPYING.txt
+  - Source: https://www.mingw-w64.org/ and https://github.com/ziglang/zig (lib/libc/mingw)
+
+Not used: the mingw-w64 C runtime, a C library, Zig's float printer (log.zig prints fixed point itself), and
+the std sort that derives from WikiSort (the module uses the unstable sort).
+Checked by linking with -fno-compiler-rt: only ___chkstk_ms, memcpy and memset come from compiler-rt.

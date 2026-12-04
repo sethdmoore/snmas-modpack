@@ -63,13 +63,17 @@ install-dev: check-game
 uninstall-dev: check-game
     tools/dev-install.sh uninstall
 
-# Build native/SNMAS_Native/dlls/main.dll with the pinned zig. ZIG_ALLOW_ANY=1 skips the version pin.
+# Build native/SNMAS_Native/dlls/main.dll with the pinned zig. ZIG_ALLOW_ANY=1 skips the version pin. NATIVE_LANG=zig builds the Zig port, which has not run in game yet.
 native:
     native/build.sh
 
 # Build the native module at two paths and fail unless the hashes match.
 native-verify:
     native/verify.sh
+
+# Run the zig tests of the native module (memory reader, byte scan, config parser). SNMAS_EXE and SNMAS_THUNK_RVA add the game exe scan.
+native-test:
+    native/test.sh
 
 # Write build.cmd, the Windows fallback for people without just.
 windows-cmd out="build.cmd":

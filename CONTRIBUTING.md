@@ -35,7 +35,8 @@
 - `mods/shared/SNMASCommon/` holds helpers the mods share, and its own `names.lua`. It installs as `Mods/shared/SNMASCommon`.
 - `mods/SNMAS_TestDriver/` is for development only. It never ships, and `just install-dev` skips it. It runs scripted input and checks from `cmd.txt`, for agents.
 - `native/` holds the native module.
-  - `SNMAS_Native/src/` has the C sources.
+  - `SNMAS_Native/src/` has the C sources of the shipped DLL. `SNMAS_Native/zig/` has a Zig port built in ReleaseSafe, where `mem.zig` is the only reader of game memory. `NATIVE_LANG=zig native/build.sh` builds it. It replaces the C sources once it passes in game.
+  - `test.sh` runs the zig tests (`just native-test`).
   - `build.sh` builds the DLL, and `verify.sh` checks that the build is reproducible.
   - `normalize_pe.py` is called by `build.sh`.
 - `tests/` holds `run.sh`, which runs `mock.lua` and the `mock_*.lua` files. The mocks stand in for game objects, so the tests need no game.
@@ -60,6 +61,8 @@
   - `MODS=SNMAS_Perf,SNMAS_LoadoutScroll` ships only the mods listed.
 - `just pak` builds the quest limit pak from your own game files. It runs verify first. It stays on your machine.
 - `just native` builds `native/SNMAS_Native/dlls/main.dll` with the pinned zig, and writes `SHA256SUMS` next to it.
+- `just native-test` runs the zig tests for the memory reader, the byte scan and the config parser. Set `SNMAS_EXE` and `SNMAS_THUNK_RVA` to scan the game exe too.
+- On a safety panic the Zig port logs `PANIC: <message>` to the UE4SS log and ends the process with a crash report, because a Zig panic handler cannot return. A panic on the update check thread ends only that thread.
 - `just native-verify` builds the native module at two paths and fails unless both sha256 hashes match.
 - `just windows-cmd` rewrites `build.cmd`.
 - `just install-txt` rewrites `docs/INSTALL.txt` from `build/INSTALL.template.txt` and the `#@` step comments in `linux/install.sh` and `linux/uninstall.sh`. Do not edit `docs/INSTALL.txt` by hand. `just lint` fails while it is stale.

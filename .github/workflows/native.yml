@@ -29,6 +29,10 @@ jobs:
           mkdir "$RUNNER_TEMP/zig"
           tar -xJf zig.tar.xz -C "$RUNNER_TEMP/zig" --strip-components=1
           echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+      - name: Test
+        run: native/test.sh
+      - name: Build the Zig port
+        run: NATIVE_LANG=zig native/build.sh
       - name: Build
         run: native/build.sh
       - name: Check the build is reproducible
