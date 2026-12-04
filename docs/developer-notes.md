@@ -9,7 +9,29 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
 - Every fix here can be lifted without the mods. A mod does nothing the editor cannot do: a Blueprint default, a C++ property, or an ini line. The mod exists only because the project cannot be edited from outside.
 - Each mod lists the game names it uses in `mods/*/Scripts/names.lua`, and its measured costs are in `mods/*/Scripts/config.lua`.
 - Measurements: RTX 4080 SUPER, 4K, Linux with Proton. The game thread sits at 93 to 98% of one core while the GPU is near 40%. Costs are ms per frame from the Diagnostics F7 profile (ticking turned off per class, 15 ms baseline) and are noisy at about 0.3 ms.
-- UE5 notes marked "suggestion" are not confirmed in this project.
+- "In UE5" parts name the 4.26 option first, because the game ships on 4.26. Each engine claim has a link to Epic's documentation or names the 4.26 source file. A line marked "design suggestion" is not an engine claim and was not tried in this project.
+- "Async or parallel option" parts say what can leave the game thread, or say "none" when the fix is doing less.
+
+## Cheap tricks that look the same
+
+A lot of realtime optimization is smoke and mirrors. The player only has to believe the world. These are the general techniques, each with the section that uses it.
+
+- **Relevance by distance and view:** skip work that no player is near or looking at. Sections 1, 2, 3, 9, 15.
+- **Update rate by significance:** the far thing updates at 2 to 15 Hz, the near thing at full rate, and the rate changes with a margin (hysteresis) so objects at an edge do not flip. Sections 1, 3, 9, 14.
+- **Time slicing:** a long job runs a fixed budget per frame. The engine's own `s.*TimeLimit` streaming cvars do this (section 5). The mod's NPC scan judges 8 NPCs per frame (section 15).
+- **Amortized work queues:** put the work in a queue and drain N items per frame instead of all at once. Sections 14 (one queued write per health bar) and 15 (route replay).
+- **Impostors and LOD for logic, not just meshes:** a far NPC does not run movement, animation graph or path following at full cost. A cheap stand-in does the visible part. Sections 3 and 15.
+- **Prediction instead of simulation:** compute the answer from a formula when nobody can tell. Section 14 (the health bar trail is a lerp on the GPU) and section 15 (an NPC's walk is replayed along the path it already chose).
+- **Do nothing:** turn off a tick that has no event behind it. Section 1.
+
+Threading rules, said once:
+- Treat a `UObject` as game-thread only unless the API says otherwise. Copy the numbers you need into a plain struct, work on the struct, and apply the result on the game thread.
+- A significance function runs in parallel, so Epic requires it to be thread-safe ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/significance-manager-in-unreal-engine)). A concurrent post callback has the same rule, a sequential one does not.
+- Do not hold a raw `UObject` pointer in a task that outlives the frame. Use `TWeakObjectPtr`. This is a project rule of thumb, not an engine claim.
+- The AnimBP event graph runs on the game thread ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-optimization-in-unreal-engine)).
+- Parallel code only pays when each item is heavy or the count is large. Epic's `ParallelFor` page warns against long or blocking tasks in the task graph ([API](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Core/ParallelFor)). The game thread here is the limit and the task graph is under 15% busy on this game, so first do less, then slice, then parallelize.
+- Epic's task system page: UE::Tasks and TaskGraph share one scheduler and worker threads ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/tasks-systems-in-unreal-engine)). `ParallelFor` has flags `Unbalanced` and `BackgroundPriority` ([API](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Core/EParallelForFlags)).
+- Async physics exists in UE5 as a project setting and a per step callback. An Epic staff reply says the callback still runs on the game thread ([Physics Settings doc](https://dev.epicgames.com/documentation/unreal-engine/physics-settings-in-the-unreal-engine-project-settings), [Epic staff forum reply](https://forums.unrealengine.com/t/is-async-physics-tick-really-async/2353151/2)). It is no help for AI movement.
 
 ## 1. Too many things tick every frame
 
@@ -25,9 +47,14 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
   - Blueprint: give `BP_Plant_C`, `BP_AI_Character` and its children a `PrimaryActorTick.TickInterval` (0.15 to 0.25 s was safe in the mods). Replace tick logic with timers or events where possible.
   - Keep `RPGCharacterMovementComponent` at 0.066 s at most. Longer intervals let NPCs fall through floors.
   - C++ option: a small manager that sets `TickInterval` per actor by distance to the nearest player, with hysteresis so objects at the edge do not flip.
-- **UE5 note:**
-  - The Significance Manager (`USignificanceManager`) is the engine's version of this. Register actors with a significance function based on distance, and set tick interval and anim rate in the post-callback. (Suggestion, not tried here.)
-  - Mass Entity or Animation Budget Allocator are options for large NPC counts. (Suggestion.)
+- **In UE5:**
+  - 4.26 first. The Significance Manager plugin exists in 4.26 ([4.26 API](https://docs.unrealengine.com/4.26/API/Plugins/SignificanceManager/USignificanceManager/index.html)). Enable the plugin, add the `SignificanceManager` module to `Build.cs`, register each object with a significance function and an optional post callback, and call `Update` once per frame with every player's view. The project decides what each significance level does ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/significance-manager-in-unreal-engine)).
+  - `AActor::SetActorTickInterval` and `UActorComponent::SetComponentTickInterval` exist in 4.26 (`Engine/Classes/GameFramework/Actor.h`, `Engine/Classes/Components/ActorComponent.h`). This is the whole mechanism of the SNMAS_Perf mod.
+  - UE5 keeps the same plugin. For thousands of agents the UE5 option is Mass Entity (section 15).
+- **Async or parallel option:**
+  - None for Blueprint ticks. A Blueprint actor tick runs on the game thread (`Engine/Private/Actor.cpp`, `AActor::TickActor`), so the win is doing less.
+  - Tick order: `FTickFunction::AddPrerequisite` (`Engine/Classes/Engine/EngineBaseTypes.h`) makes one tick wait for another. `bRunOnAnyThread` defaults to false and is honored only when concurrent ticks are allowed (`Engine/Private/TickTaskManager.cpp`). Set it only on a native component whose tick touches no other object.
+  - Time slicing a queue over frames is the cheap form of parallelism here. The manager that sets intervals can judge a fixed number of actors per frame (the mod does 8 per frame for the NPC route simulation, section 15).
 
 ## 2. Particles tick when nobody sees them
 
@@ -40,9 +67,13 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
   - Cascade emitters: set a fixed bounds and a `Max Draw Distance`, and enable "Warmup Time" only where needed. Use `bAutoDeactivate` and `Significance` on emitter LODs.
   - Blueprint: attach ore node sparkles with `bAutoActivate` off and activate them on overlap or by distance.
   - `FX.BatchAsync 1` and `FX.EarlyScheduleAsync 1` (engine default 0) move particle worker work off the game thread. Add them to `DefaultEngine.ini` under `[SystemSettings]`. SNMAS_Perf sets both.
-- **UE5 note:**
-  - Niagara replaces Cascade. Use the Niagara Effect Type to set scalability: cull by distance and by visibility, with per-effect "Max Distance" and a cull reaction. This does what `StopTickBeyond` does. (Suggestion on setup, the feature exists in UE5.)
-  - Niagara has its own tick group and "Allow Fixed Tick" settings. Check the cost per system with the Niagara Debugger.
+- **In UE5:**
+  - 4.26 first. Niagara exists in 4.26 and has an Effect Type for scalability (the 4.26 Python API lists `NiagaraSystemScalabilitySettings`, [4.26 Python API](https://docs.unrealengine.com/4.26/en-US/PythonAPI/class/NiagaraSystemScalabilitySettings.html)). The game ships Cascade (`ParticleSystemComponent` in the profile), so using Niagara means remaking the effects.
+  - An Effect Type sets a max distance, a cull reaction for effects that fail the checks, and a cap on instances that keeps the most significant ones ([API](https://dev.epicgames.com/documentation/unreal-engine/API/Plugins/Niagara/UNiagaraEffectType)). This is what `StopTickBeyond` does by hand.
+  - The Niagara parallel tick cvars `fx.ParallelSystemSimTick` and `fx.ParallelSystemInstanceTick` are named in the 4.26 exe strings. Untested here and unmeasured.
+- **Async or parallel option:**
+  - Already used: `FX.BatchAsync` and `FX.EarlyScheduleAsync` (see Fix above). Only particle worker work moves, the component tick stays on the game thread.
+  - The rest is doing less: cull by distance and by draw time.
 
 ## 3. Skeletal mesh animation updates
 
@@ -53,9 +84,13 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
   - Blueprint: on each NPC mesh, enable "Enable Update Rate Optimizations" and set "Visibility Based Anim Tick Option" to "Only Tick Montages When Not Rendered".
   - Keep the player's own mesh untouched.
   - `a.ForceParallelAnimUpdate` measured +0.17 ms in solo play, and the mod leaves it off because it can crash an Animation Blueprint that touches game state. Instead enable "Allow Multi Threaded Animation Update" per Animation Blueprint, after checking it only reads thread-safe data.
-- **UE5 note:**
-  - Animation Budget Allocator (a plugin) budgets animation cost per frame across many characters. (Suggestion.)
-  - UE5 Animation Blueprints get Fast Path and thread-safe update functions by default, so a clean update function avoids the crash risk.
+- **In UE5:**
+  - 4.26 first. URO (`bEnableUpdateRateOptimizations`, `FAnimUpdateRateParameters`) and `EVisibilityBasedAnimTickOption` exist in 4.26 (`Engine/Classes/Components/SkinnedMeshComponent.h`, `SkeletalMeshComponent.h`). `OnlyTickMontagesWhenNotRendered` skips the AnimBP graph while the mesh is not drawn.
+  - The Animation Budget Allocator plugin exists in 4.26 ([4.26 API](https://docs.unrealengine.com/4.26/API/Plugins/AnimationBudgetAllocator/USkeletalMeshComponentBudgeted/index.html)). It limits animation to a fixed millisecond budget, favors the closest and most significant meshes, and can interpolate between updates ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-budget-allocator-in-unreal-engine)). The game exe has no `a.Budget.*` cvar, so the project has to enable the plugin and use `SkeletalMeshComponentBudgeted`.
+  - Epic's guidance: aim for 15 Hz or lower at range with URO, and use the Budget Allocator to control AnimBP tick rates ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-optimization-in-unreal-engine)).
+- **Async or parallel option:**
+  - Parallel animation update. The conditions are in `UAnimInstance::NeedsImmediateUpdate`, and root motion blocks it ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-optimization-in-unreal-engine)). The AnimBP event graph always runs on the game thread. Logic in thread safe functions, called from the Thread Safe Update Animation override, can run on workers ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-optimization-in-unreal-engine)). That page is the current docs, so check the override exists in 4.26 before planning on it.
+  - Fast Path copies member variables without the Blueprint VM, and any calculation in the graph breaks it ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-optimization-in-unreal-engine)).
 
 ## 4. Slate widget updates
 
@@ -66,7 +101,10 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
   - Replace property bindings in UMG with event-driven updates.
   - Give loot widgets a draw distance, and tick them at a low rate.
   - Test `Slate.EnableGlobalInvalidation 1` in the project, where all widgets are known to invalidate correctly.
-- **UE5 note:** Global Invalidation is the default path in UE5 and the Invalidation Box and Retainer Box are available. (Suggestion: the mods saw it fail only with widgets added from outside the project.)
+- **In UE5:**
+  - 4.26 first. `UInvalidationBox`, `URetainerBox` and `UListView` exist in the 4.26 UMG source (`Engine/Source/Runtime/UMG/Public/Components/`). An Invalidation Box caches its children's geometry and repaints only on change. A Retainer renders to a texture, costs more memory, and Epic suggests trying the Invalidation Box first ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/invalidation-in-slate-and-umg-for-unreal-engine)).
+  - `Slate.EnableGlobalInvalidation` applies invalidation to the whole window and turns Invalidation Boxes inside it off ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/invalidation-in-slate-and-umg-for-unreal-engine)). The page does not say it is the default, so test it in the project.
+- **Async or parallel option:** none. The saving is fewer widget updates.
 
 ## 5. Streaming budgets and load time
 
@@ -81,10 +119,13 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
   - `DefaultEngine.ini` `[SystemSettings]`: raise `s.AsyncLoadingTimeLimit`, `s.LevelStreamingActorsUpdateTimeLimit`, `s.PriorityAsyncLoadingExtraTime` and `s.PriorityLevelStreamingActorsUpdateExtraTime`. Higher values load faster but cost frames while moving, so measure.
   - Find what runs on the game thread in `BP_PlayerCharacter_C` construction. Unreal Insights with the Loading trace channel shows it.
   - Ship a recorded pipeline cache: record with `r.ShaderPipelineCache.Enabled=1` and `LogPSO=1`, save with `r.ShaderPipelineCache.Save`, and cook it into the build. Effect on load time is unproven, a 406 KB cache from one minute of play changed nothing.
-- **UE5 note:**
-  - World Partition streams by cell and by distance, and replaces the persistent level and sublevel setup. (Suggestion on benefit here.)
-  - UE5 has the PSO precache system, which compiles PSOs when a component registers. This reduces the need for a recorded cache.
-  - Asset loading moves to the new async loading thread and IoStore. Re-measure the load after the migration.
+- **In UE5:**
+  - 4.26 first. The project already has `s.AsyncLoadingThreadEnabled` and `s.UseBackgroundLevelStreaming` on. The four `s.*TimeLimit` cvars are per frame time slices, and raising them did not shorten this load.
+  - World Partition splits the world into cells streamed by distance from a streaming source, and replaces sublevels ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/world-partition-in-unreal-engine)). It is documented for UE5 only. I found no 4.26 page for it.
+  - PSO precaching collects PSOs and compiles them asynchronously with no play session ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/pso-precaching-for-unreal-engine)). The page does not give the release. In 4.26 the option is the recorded cache above.
+- **Async or parallel option:**
+  - Already used: the async loading thread and background streaming. The remaining load cost is game-thread work in `BP_PlayerCharacter_C` construction, which cannot move off the thread. Find it first (Unreal Insights, Loading channel).
+  - The streaming time limits trade frame time against load speed. That is time slicing, tune it by measuring.
 
 ## 6. Shadows are the largest GPU cost
 
@@ -97,9 +138,11 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
   - Lower the sun light's "Dynamic Shadow Distance" and cascade count in the level, and lower `r.Shadow.MaxCSMResolution` in the Shadow Quality levels.
   - Untested: `r.Shadow.OcclusionCullCascadedShadowMaps 1` and `r.Shadow.FarShadowStaticMeshLODBias 2`.
   - Because the game uses FXAA, `r.SSGI.Enable` is noisy (45 to 55 FPS). Do not enable it without temporal AA.
-- **UE5 note:**
-  - Virtual Shadow Maps (with Nanite, Lumen) replace cascaded shadow maps. Cost and settings are different, so re-measure. (Suggestion.)
-  - TSR or TAA replaces FXAA, which removes the SSGI grain problem. Lumen replaces SSGI. (Suggestion.)
+- **In UE5:**
+  - 4.26 first. The cascaded shadow map cvars above are the 4.26 options.
+  - Virtual Shadow Maps split the shadow map into 128 by 128 pages and render only the pages that visible pixels need. They are designed for Nanite, and non-Nanite geometry is much more expensive to render into them ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine)). The game has no Nanite, so a move to UE5 should re-measure and may keep cascaded maps.
+  - Projects created before UE5.0 opt in, new projects get VSM by default ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine)).
+- **Async or parallel option:** none for the game thread. This cost is on the GPU. The parallel render cvars (`r.Parallel*`, `r.RHICmd*`) move render and RHI thread work and do not lower the game thread time.
 
 ## 7. Main menu and loading screens run the GPU flat out
 
@@ -107,7 +150,8 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
 - **Cause:** the menu renders a 3D scene (landscape, tessellated water, foliage, sky) and the game ships no frame cap.
 - **Mod:** `MenuFrameCap` and `MenuScreenPercentage` in SNMAS_Perf, off by default. Only `/Game/Maps/Menus/PersistantMenu` and `TitleScreen` are capped. `LoadIn` and `TransitionMap` stay uncapped, because the streaming budgets are per frame.
 - **Fix in the project:** set `t.MaxFPS` (for example 60) when a menu map is active and clear it when the game map loads. Offer a frame cap in the Video options.
-- **UE5 note:** unchanged. Use the Common UI or a game instance subsystem to apply the cap per map. (Suggestion.)
+- **In UE5:** nothing new to add. `t.MaxFPS` is the same console variable in 4.26 (`Engine/Private/UnrealEngine.cpp`). Apply it per map from the game instance.
+- **Async or parallel option:** none.
 
 ## 8. Ghost mode costs frames
 
@@ -115,7 +159,8 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
 - **Cause:** ghost mode adds a shadow-casting point light that follows the ghost, and a full-screen fog post-process.
 - **Mod:** SNMAS_Perf turns off the light's shadows (`GhostLightShadows = false`). The fog strength is optional (`GhostPostProcessWeight`).
 - **Fix in the project:** turn off "Cast Shadows" on the ghost light, and lower the fog post-process weight or make it cheaper.
-- **UE5 note:** unchanged. A light with shadows off is cheap in Lumen and VSM too. (Suggestion.)
+- **In UE5:** nothing new to add. The fix is a light property.
+- **Async or parallel option:** none.
 
 ## 9. Co-op host frame rate falls as players move apart
 
@@ -135,11 +180,16 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
   - Lower `MaxNetTickRate` from 120 and set `NetServerMaxTickRate` to the rate the game needs (30 to 60).
   - Write a `ReplicationGraph` node in UE4 with spatial cells (`UReplicationGraphNode_GridSpatialization2D`), so each connection only gathers actors near its pawn.
   - Tick throttling on the host needs a tick interval per actor by distance to the nearest player, with a full-rate zone around every player (see section 1).
-- **UE5 note:**
-  - Iris replication replaces the replication graph path, with filtering and prioritization per connection. Enable it with `net.Iris.UseIrisReplication` and move the actor filtering to Iris filters. (Suggestion, not confirmed for this project.)
-  - The Significance Manager can drive both tick rate and net update frequency from one distance-to-nearest-player value. (Suggestion.)
-  - World Partition with a server streaming setup loads only the cells near each player on the server. (Suggestion.)
-  - Chaos replaces PhysX. Re-check character movement correction, because `RPGCharacterMovementComponent` runs at 0.066 s in the mods and long intervals broke floor contact.
+- **In UE5:**
+  - 4.26 first. `NetUpdateFrequency` and `MinNetUpdateFrequency`, `NetCullDistanceSquared` (`Engine/Private/NetDriver.cpp`), `SetNetDormancy` and `FlushNetDormancy` (`Engine/Classes/GameFramework/Actor.h`) all exist in 4.26. Epic's networking overview says to use dormancy and lists relevancy control ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/networking-overview-for-unreal-engine)).
+  - The Replication Graph plugin exists in 4.26 ([4.26 API](https://docs.unrealengine.com/4.26/API/Plugins/ReplicationGraph/UReplicationGraphNode/index.html), grid node [4.27 API](https://docs.unrealengine.com/4.27/API/Plugins/ReplicationGraph/UReplicationGraphNode_GridSpatia-/index.html)). Nodes persist, hold precomputed lists, are shared across connections, and group actors in grid cells so a client gets the list for its area ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/replication-graph-in-unreal-engine)).
+  - Push model replication has a per property flag in 4.26 (`FDoRepLifetimeParams::bIsPushBased`, [4.26 API](https://docs.unrealengine.com/4.26/API/Runtime/Engine/Net/FDoRepLifetimeParams/index.html)). Mark the property dirty on every change ([API](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/UNetPushModelHelpers)). Test it with Blueprint writes in a packaged build before relying on it.
+  - Iris is an opt-in replication system beside the existing one, aimed at larger worlds, more players and lower server cost. Epic labels it experimental and says to use caution when shipping with it ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/iris-replication-system-in-unreal-engine)).
+  - World Partition has a "Client Only Visible" option, so cells of a partition are streamed on clients and not on a dedicated server ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/world-partition-in-unreal-engine)).
+  - The Significance Manager can drive tick interval and `NetUpdateFrequency` from one distance to the nearest player (design suggestion, not tried here).
+- **Async or parallel option:**
+  - None for the replication gather. The fix is gathering less: Replication Graph cells, dormancy, cull distance.
+  - `net.IpNetDriverUseReceiveThread` moves socket reads to a thread. It does not lower game-thread tick time, and the game uses `SteamNetDriver`.
 
 ## 10. Tracked quests are limited to 3
 
@@ -162,9 +212,10 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
   - Create the tracker entries dynamically from `TrackedQuests`: a vertical box in a scroll box, one `QuestTrackerEntry` per tracked quest, rebuilt when the array changes.
   - Create the map markers dynamically from `TrackedQuests` in `WBP_ZoneMap.InitQuestMarker`: `ForEachLoop` over the array, `Create Widget` for a `MapMarker` and add it to the overlay, and store it in `QuestMarkers`. Do the same for the circles.
   - Do the same in `Widget_Compass`: one marker per tracked quest, not indices 0 to 2.
-- **UE5 note:**
-  - Blueprint bytecode and asset layouts change in UE5, so the mod's byte patch does not carry over. The dynamic approach does.
-  - A ListView or TileView with an entry widget class suits an arbitrary number of tracked quests. (Suggestion.)
+- **In UE5:**
+  - 4.26 first. `UListView` exists in the 4.26 UMG source (`Engine/Source/Runtime/UMG/Public/Components/ListView.h`). It builds one entry widget per item of an array, which fits an arbitrary number of tracked quests.
+  - The byte patch targets this build's cooked Blueprint bytecode, so it does not carry to another build. The dynamic approach does.
+- **Async or parallel option:** none.
 
 ## 11. UI scale on large monitors
 
@@ -175,7 +226,8 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
   - Add a UI scale slider that sets `ApplicationScale` or a DPI curve scale, and save it with the other settings.
   - Anchor HUD widgets to their screen edges in the designer, so they hold at every scale.
   - Cap the scale where the largest menu still fits (about 1.1 for the bank).
-- **UE5 note:** unchanged. Use the DPI Scale Rule and a custom DPI curve. (Suggestion: UI Scale in Common UI.)
+- **In UE5:** nothing new to add. `UUserInterfaceSettings::ApplicationScale` exists in 4.26 (`Engine/Classes/Engine/UserInterfaceSettings.h`).
+- **Async or parallel option:** none.
 
 ## 12. Mouse wheel switches loadouts while a menu is open
 
@@ -185,7 +237,10 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
 - **Fix in the project:**
   - Ignore the action while a menu is open: `Consume Input` on the menu widget, or check `ShowMouseCursor` in `CycleLoadout`.
   - Better, set the player controller input mode to UI Only (or Game and UI) when a menu opens, and use an Input Mapping Context or an input priority.
-- **UE5 note:** Enhanced Input mapping contexts have priority, so a menu context can consume the wheel. Use it instead of the legacy action mappings. (Suggestion.)
+- **In UE5:**
+  - 4.26 first. `UInputComponent` has `Priority` and `bBlockInput` (`Engine/Classes/Components/InputComponent.h`). A menu input component with a higher priority and `bBlockInput` set can take the wheel.
+  - Enhanced Input (UE5) puts actions in mapping contexts with a priority. With several contexts mapping one action, the highest priority wins and the others are ignored ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/enhanced-input-in-unreal-engine)).
+- **Async or parallel option:** none.
 
 ## 13. Loadouts have no quick switch
 
@@ -193,7 +248,8 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
 - **What the game has:** `C_PlayerComponent.ChangeLoadout(NewLoadoutIndex)` does the whole switch, `GetLoadoutCount()` is dynamic, and `WBP_HotSlots` is the R hotbar wheel. Details are in `docs/loadout-wheel.md`.
 - **Mod:** SNMAS_LoadoutWheel adds a radial wheel (hold G), loadout icons in the inventory, and one rebindable action per loadout slot.
 - **Fix in the project:** a second `WBP_HotSlots`-style wheel fed from the loadout array, calling `ChangeLoadout`. `WBP_HotSlots` refills its slots from the item hotbar and centers the mouse itself, so it needs a loadout mode.
-- **UE5 note:** unchanged. Use Enhanced Input for the hold action.
+- **In UE5:** Enhanced Input Input Actions are data assets and replace Action and Axis mapping names ([doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/enhanced-input-in-unreal-engine)). Use one for the hold action.
+- **Async or parallel option:** none.
 
 ## 14. NPC health bar timers never stop
 
@@ -222,12 +278,136 @@ For the game's lead developer. Each section is a problem the mods fix or work ar
   - On a health change, set the three parameters once: `OldPercent` to the value currently shown, `NewPercent` to the new value, `ChangeTime` to the current game time.
   - In the material, compute the shown value on the GPU with the Time node: `lerp(OldPercent, NewPercent, saturate((Time - ChangeTime) / Duration))`, then mask the bar with it. The red trail is the same lerp with a longer `Duration` or a delay.
   - Delete `HealthChange`, `HealthChangeTimer` and the `RetriggerableDelay`. The 3 s clear is then not needed.
-- **UE5 note:**
-  - `SetTimer` has a max-once-per-frame option in later versions. (Suggestion, name and version not confirmed here.) Use it for any looping timer shorter than a frame.
-  - World-space widgets that are never drawn should not run timers at all. Start the timer when the widget becomes visible. (Suggestion.)
+- **In UE5:**
+  - 4.26 first. `FTimerManager::SetTimer` in 4.26 has only loop and first delay (`Engine/Public/TimerManager.h`). There is no flag for a looping timer that expires several times in one frame.
+  - UE5 has that flag: `FTimerManagerTimerParameters::bMaxOncePerFrame` ([API](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/FTimerManagerTimerParameters)) and the Blueprint `K2_SetTimer` input ([API](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/UKismetSystemLibrary/K2_SetTimer)). A looping timer then runs once when it would otherwise fire several times in the frame. The pages do not state the release.
+  - The material fix above works in 4.26. It needs no timer, so it needs no flag.
+  - A world widget that is never drawn should not run a timer at all. Start it when the widget becomes visible (design suggestion).
+- **Async or parallel option:** none. The fix deletes the work.
+
+## 15. NPC movement is the largest single tick cost
+
+- **Symptom:** frame rate depends on how many NPCs are loaded, even indoors with none in view.
+- **Measurement (freeze test, 2026-12-03):**
+  - Setup: slot 1 character, indoors in Windless Woods West, same camera in every run. 374 `RPGCharacterMovementComponent` instances in the loaded levels (the player excluded). `SetComponentTickEnabled` false then true on all of them. `stat unit` read 6 to 8 s after each switch.
+  - Movement ticking: 123.5 FPS, game thread 7.38 ms, GPU 7.50 ms. Frozen: 147.8 FPS, game 6.30 ms, GPU 6.75 ms.
+  - Second pair: 118.6 FPS, game 7.69 ms. Frozen: 155.0 FPS, game 5.95 ms, GPU 6.52 ms.
+  - Reading: all NPC movement is worth about +25 percent FPS and about 1.6 ms per frame. That is an upper bound, since frozen NPCs do not move.
+  - The component tick alone is about 0.5 ms per frame at 110 FPS, so freezing also skips work charged elsewhere. GPU time fell too, and the cause was not checked.
+  - Profiler run (SNMAS_Native): `CompTick RPGCharacterMovementComponent` 74 ms per second, 2182 calls per second, 34 us each.
+- **Mod: NpcSim in SNMAS_Perf. In progress, no measured win yet.**
+  - Idea: an NPC that is far from every player (`NpcSimDistance`, 5000 units), not drawn in the last 2 s, and not in combat or dialogue keeps its behavior tree. Its movement tick is off. The mod places it along the navmesh path the game already chose, every 0.5 s. Near a player or when drawn, the real component takes over again.
+  - Status: written and tested offline (mock tests pass). One in-game A/B at the inn door in town: only 1 to 4 NPCs qualified at a time against about 74 ticking NPCs, and run to run noise (65 to 87 FPS) was larger than any effect. Result: no measurable gain there.
+  - Not yet checked in game: arrival on the node, floating or sinking on hand back, stuck NPCs, a player teleporting mid walk. Retest at a spot where many NPCs are far and unseen. Do not quote this as a win.
+- **Smoke and mirrors approach:**
+  - Three tiers by significance. Full: the real movement component. Reduced: the same component at a 0.066 s interval (longer intervals let NPCs fall through floors, section 1). Asleep: no movement tick, a cheap replay of the walk.
+  - The replay is a point on a stored path at the right time of day. Nobody sees it, so it only has to be in the right place when someone looks.
+  - Hand back near the player with a floor trace so the NPC does not float.
+- **What 4.26 allows:**
+  - The Significance Manager plugin ([4.26 API](https://docs.unrealengine.com/4.26/API/Plugins/SignificanceManager/USignificanceManager/index.html)) drives the tier. Component tick control is `SetComponentTickInterval` and `SetComponentTickEnabled`.
+  - `NetworkSmoothingMode` on the movement component is documented in its header as the smoothing mode for simulated proxies (`Engine/Classes/GameFramework/CharacterMovementComponent.h`). It matters on a client, so set it to `Disabled` for NPCs that client cannot see.
+  - `MOVE_NavWalking` exists in 4.26. The component keeps the last location projected on the navmesh for it (same header). Whether it costs less than walking was not measured here.
+  - Tick interval by distance, as in section 1.
+- **In UE5:**
+  - Mass Entity stores data in fragments, groups entities with the same fragments in archetypes, and runs stateless processors over them ([Mass Entity doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/overview-of-mass-entity-in-unreal-engine)). It is documented as available in UE5, and I found no 4.26 page for it.
+  - Mass Simulation LOD load balances the entity calculations and groups entities by LOD. Representation LOD uses distance and visibility, and a subsystem switches between an Actor and an entity and pools the spawned Actors ([Mass Gameplay doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/overview-of-mass-gameplay-in-unreal-engine)). These are the three tiers above, built in.
+  - MassAI walks entities along ZoneGraph lanes. MassCrowd tracks entities wandering on the zone graph, and lanes can be closed with a density ([MassCrowd API](https://dev.epicgames.com/documentation/unreal-engine/API/Plugins/MassCrowd)). A path follow processor moves them along a ZoneGraph path ([MassZoneGraphNavigation API](https://dev.epicgames.com/documentation/unreal-engine/API/Plugins/MassZoneGraphNavigation)). This replaces the replay along the navmesh path.
+  - Mass replication is experimental for UE5.1 per Epic ([Mass Gameplay doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/overview-of-mass-gameplay-in-unreal-engine)), which matters for co-op.
+  - Cost: Mass is a different architecture from a Blueprint NPC with a behavior tree. For this project the 4.26 route above is the smaller change.
+- **Async or parallel option:**
+  - The replay is plain math on stored points. A `ParallelFor` over plain arrays ([API](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Core/ParallelFor)) is possible, but a few hundred NPCs at 2 Hz do not need it. Time slice instead (a cursor, 8 per frame), then apply the locations on the game thread.
+  - Do not move the character movement component to another thread. It is a game-thread component that touches the world.
+  - A Mass processor can state that it needs the game thread (`bRequiresGameThreadExecution`, [FMassSubsystemRequirements API](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/MassEntity/FMassSubsystemRequirements)). Keep processors that touch Actors on it.
+- **C++ sketch for the NPC class (4.26, check the signatures against `SignificanceManager.h` in your tree):**
+
+```cpp
+// MyGame.Build.cs: PrivateDependencyModuleNames.Add("SignificanceManager")
+// Enable the SignificanceManager plugin in the .uproject.
+// Call USignificanceManager::Update once per frame (for example from the game viewport client)
+// with the transform of EVERY player pawn, not only the local one, or the host throttles NPCs near a guest.
+
+enum class ENpcTier : uint8 { Full, Reduced, Asleep };
+
+void ANpcBase::BeginPlay()
+{
+	Super::BeginPlay();
+	if (USignificanceManager* SM = FSignificanceManagerModule::Get(GetWorld()))
+	{
+		SM->RegisterObject(this, TEXT("Npc"),
+			[](USignificanceManager::FManagedObjectInfo* Info, const FTransform& View)
+			{
+				const AActor* A = CastChecked<AActor>(Info->GetObject());
+				return 1.f - FMath::Clamp(FVector::Dist(A->GetActorLocation(), View.GetLocation()) / 20000.f, 0.f, 1.f);
+			},
+			USignificanceManager::EPostSignificanceType::Sequential,
+			[](USignificanceManager::FManagedObjectInfo* Info, float Old, float New, bool bUnregistered)
+			{
+				if (!bUnregistered) CastChecked<ANpcBase>(Info->GetObject())->ApplyTier(New);
+			});
+	}
+}
+
+void ANpcBase::ApplyTier(float Sig)
+{
+	// Different enter and exit values so an NPC at the edge does not flip every frame.
+	ENpcTier Want = Sig > (Tier == ENpcTier::Full ? 0.70f : 0.75f) ? ENpcTier::Full
+	              : Sig > (Tier == ENpcTier::Reduced ? 0.45f : 0.50f) ? ENpcTier::Reduced : ENpcTier::Asleep;
+	if (WasRecentlyRendered(2.f)) Want = ENpcTier::Full;
+	if (Want == Tier) return;
+	const ENpcTier Old = Tier;
+	Tier = Want;
+
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	switch (Tier)
+	{
+	case ENpcTier::Full:
+		Move->SetComponentTickInterval(0.f);
+		Move->SetComponentTickEnabled(true);
+		Move->NetworkSmoothingMode = ENetworkSmoothingMode::Exponential;
+		GetMesh()->bEnableUpdateRateOptimizations = false;
+		if (Old == ENpcTier::Asleep) GetWorld()->GetSubsystem<UNpcRouteSim>()->HandBack(this); // snap to floor
+		break;
+	case ENpcTier::Reduced:
+		Move->SetComponentTickInterval(0.066f);
+		Move->SetComponentTickEnabled(true);
+		GetMesh()->bEnableUpdateRateOptimizations = true;
+		break;
+	case ENpcTier::Asleep:
+		Move->SetComponentTickEnabled(false);
+		Move->NetworkSmoothingMode = ENetworkSmoothingMode::Disabled;
+		GetWorld()->GetSubsystem<UNpcRouteSim>()->Add(this, GetCurrentNavPath());
+		break;
+	}
+}
+
+// The queue. Plain data per route, a cursor, a fixed number of routes per frame.
+UCLASS()
+class UNpcRouteSim : public UWorldSubsystem, public FTickableGameObject
+{
+	GENERATED_BODY()
+	struct FRoute { TWeakObjectPtr<ANpcBase> Npc; TArray<FVector> Points; float Along = 0.f; double LastStep = 0.0; };
+	TArray<FRoute> Routes;
+	int32 Cursor = 0;
+public:
+	virtual void Tick(float) override
+	{
+		const int32 N = FMath::Min(8, Routes.Num());
+		for (int32 k = 0; k < N; ++k)
+		{
+			Cursor = (Cursor + 1) % Routes.Num();
+			Step(Routes[Cursor]); // move Along by WalkSpeed * time since LastStep, SetActorLocation on the point
+		}
+	}
+	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UNpcRouteSim, STATGROUP_Tickables); }
+	void Add(ANpcBase*, const TArray<FVector>&);
+	void HandBack(ANpcBase*);
+	void Step(FRoute&);
+};
+```
 
 ## Tools in the repository
 
 - `SNMAS_Diagnostics` (off by default) is the profiler that produced the costs above. F7 measures the top ticking classes, F6 A/B-tests console variables, F8 dumps tick state per class.
 - `SNMAS_Benchmark` flies a repeatable camera route. Baseline on `docks-ring` with the frame cap lifted: average 125.0 FPS, 1% low 67.1, 0.1% low 56.5. Run it before and after a change.
+- `SNMAS_ProfilerOverlay` shows FPS, frame time, game, render and GPU ms, NPCs ticking, and the top 8 costs, once a second. It reads the engine's own thread time globals. Measured cost: the native profiler 8 to 9 ms per second (0.9 percent), the overlay's Lua 10 to 11 ms per second.
 - To profile in the project, use Unreal Insights and `stat game`, `stat scenerendering`, `stat unit` and `stat net`.
