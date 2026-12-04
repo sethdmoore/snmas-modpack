@@ -515,8 +515,6 @@ local function TimeSweep()
     ExecuteInGameThreadAfterFrames(Config.WeatherSettleFrames, step)
 end
 
--- Real key presses come through RegisterKeyBind, only when Config.Hotkeys is set. The poll below also sees the TestDriver's fake keys, which that
--- cannot, so a press is acted on once: on the rising edge, and never twice within HotkeyDedupeSeconds.
 -- Growth probe: object counts over time, to find what grows while FPS drifts.
 local probePrev = {}
 local function GrowthProbe()
@@ -555,6 +553,8 @@ local function GrowthProbe()
 end
 if Config.GrowthProbe then LoopInGameThreadWithDelay(Config.GrowthProbeSeconds * 1000, GrowthProbe) end
 
+-- Real key presses come through C.Keys, only when Config.Hotkeys is set. The poll below also sees the TestDriver's fake
+-- keys, so a press is acted on once: on the rising edge, and never twice within HotkeyDedupeSeconds.
 local hotkeys = { F3 = TimeSweep, F4 = ToggleGhostEffect, F5 = WeatherSweep, F6 = ABTest, F7 = Profile, F8 = Dump }
 local lastFired, wasDown = {}, {}
 local function Fire(name)
@@ -564,9 +564,13 @@ local function Fire(name)
     local ok, err = pcall(hotkeys[name])
     if not ok then log("error: %s", tostring(err)) end
 end
+local hotkeyLabels = { F3 = "time sweep", F4 = "ghost effect", F5 = "weather sweep", F6 = "A/B test", F7 = "class profile", F8 = "dump" }
 if Config.Hotkeys then
     for name in pairs(hotkeys) do
-        RegisterKeyBind(Key[name], C.OnGameThread(function() Fire(name) end))
+        C.Keys.Claim({
+            mod = "SNMAS_Diagnostics", id = name, label = "diagnostics " .. hotkeyLabels[name], default = name, configured = name,
+            configName = "Hotkeys", dedupe = Config.HotkeyDedupeSeconds, onPress = function() Fire(name) end,
+        })
     end
 end
 local function FakeKeyDown(name)

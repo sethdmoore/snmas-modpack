@@ -272,6 +272,47 @@ local function ReadLoadouts(comp, withBag)
     return lo
 end
 
+-- Input page row labels ---------------------------------------------------------------------------------------
+-- The row's action name stays LoadoutSlot<n>, so only the text a player reads follows the loadout names.
+
+local function CleanName(s)
+    s = tostring(s or ""):gsub("%c", " "):gsub("%s+", " "):match("^%s*(.-)%s*$")
+    local len = utf8.len(s)
+    if len and len > Config.SlotLabelMax then s = s:sub(1, utf8.offset(s, Config.SlotLabelMax + 1) - 1) .. "..." end
+    return s
+end
+
+-- Nine labels. A loadout that is unnamed, or whose name another loadout also has, gets the position label.
+local function BuildSlotLabels(lo)
+    local clean, seen = {}, {}
+    for i = 1, lo.count do
+        local n = CleanName(lo.names[i])
+        if n ~= "" and n ~= "None" and n ~= Config.SlotLabel .. i then
+            clean[i] = n
+            local k = n:lower()
+            seen[k] = (seen[k] or 0) + 1
+        end
+    end
+    local labels = {}
+    for i = 1, #Config.SlotKeys do
+        local n = clean[i]
+        labels[i] = n and seen[n:lower()] == 1 and (Config.SlotNamedLabel .. n) or (Config.SlotLabel .. i)
+    end
+    return labels
+end
+
+local slotLabels, slotLabelSig = {}, nil
+local function SlotLabelFor(i) return slotLabels[i] or (Config.SlotLabel .. i) end
+-- True when the labels changed.
+local function UpdateSlotLabels(lo)
+    local labels = BuildSlotLabels(lo)
+    local sig = table.concat(labels, "\n")
+    if sig == slotLabelSig then return false end
+    slotLabels, slotLabelSig = labels, sig
+    return true
+end
+local RelabelInputRows
+
 -- Key bindings ----------------------------------------------------------------------------------------------
 
 -- Each slot holds a list of chords, { key = "One", shift = true, ctrl = false, alt = false }.
@@ -1207,7 +1248,11 @@ local function Poll()
         -- A count of 0 is skipped here, because the component reports it while the save loads.
         local comp = PlayerComponent()
         local n = comp and try(function() return comp[N.GetLoadoutCount.name](comp) end) or 0
-        if n > 0 then ObserveCount(ReadLoadouts(comp)) end
+        if n > 0 then
+            local lo = ReadLoadouts(comp)
+            ObserveCount(lo)
+            if UpdateSlotLabels(lo) and RelabelInputRows then RelabelInputRows() end
+        end
     end
     local wheelDown = AnyDown(pc, keys.wheel)
     local pickerDown = AnyDown(pc, keys.picker)
@@ -1268,7 +1313,7 @@ end
 
 local function ClassIs(name) return function(w) return Name(try(function() return w:GetClass() end)) == name end end
 
-local function AddInputRow(page, action, label)
+local function AddInputRow(page, action, label, onlyExisting)
     local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
     local sample = FindChild(page, ClassIs(N.ActionMappingClass.name), 0)
     local sampleRow = sample and FindChild(page, function(w)
@@ -1276,10 +1321,23 @@ local function AddInputRow(page, action, label)
             and FindChild(w, function(x) return Addr(x) == Addr(sample) end, 0) ~= nil
     end, 0)
     if not (Valid(wbl) and sample and sampleRow) then log("input page has no rebind row to copy yet") return false end
-    if FindChild(page, function(w)
+    local existing = FindChild(page, function(w)
         local a = try(function() return w.ActionName:ToString() end)
         return a == action
-    end, 0) then return true end
+    end, 0)
+    if existing then
+        local old = FindChild(page, function(w)
+            return Name(try(function() return w:GetClass() end)) == N.InputRowClass.name
+                and FindChild(w, function(x) return Addr(x) == Addr(existing) end, 0) ~= nil
+        end, 0)
+        if old then
+            pcall(function() old[N.RowLabelVariable.name] = FText(label) end)
+            local etb = FindChild(old, function(w) return Name(w) == "LabelText" end, 0)
+            if etb then pcall(function() etb:SetText(FText(label)) end) end
+        end
+        return true
+    end
+    if onlyExisting then return false end
     local parent = try(function() return sampleRow:GetParent() end)
     local world, pc = UEHelpers.GetWorld(), UEHelpers.GetPlayerController()
     local row = try(function() return wbl:Create(world, sampleRow:GetClass(), pc) end)
@@ -1390,13 +1448,15 @@ local gameplayDone = {}
 -- The Gameplay row is retried on the same schedule.
 local function AddSettingsRows()
     local done = false
+    local comp = PlayerComponent()
+    if comp and (try(function() return comp[N.GetLoadoutCount.name](comp) end) or 0) > 0 then UpdateSlotLabels(ReadLoadouts(comp)) end
     for _, page in ipairs(FindAllOf("InputSettingsPage_C") or {}) do
         local path = try(function() return page:GetFullName() end) or ""
         if Valid(page) and path:find("/Engine/Transient", 1, true) then
             local a = AddInputRow(page, Config.WheelAction, Config.WheelLabel)
             local b = AddInputRow(page, Config.PickerAction, Config.PickerLabel)
             for i = 1, #Config.SlotKeys do
-                b = AddInputRow(page, Config.SlotAction .. i, Config.SlotLabel .. i) and b
+                b = AddInputRow(page, Config.SlotAction .. i, SlotLabelFor(i)) and b
             end
             done = done or (a and b)
         end
@@ -1409,6 +1469,16 @@ local function AddSettingsRows()
         end
     end
     return done
+end
+
+-- Rewrites the slot labels of the rows already on a live Input page after a rename, delete or reorder.
+RelabelInputRows = function()
+    for _, page in ipairs(FindAllOf("InputSettingsPage_C") or {}) do
+        local path = try(function() return page:GetFullName() end) or ""
+        if Valid(page) and path:find("/Engine/Transient", 1, true) then
+            for i = 1, #Config.SlotKeys do AddInputRow(page, Config.SlotAction .. i, SlotLabelFor(i), true) end
+        end
+    end
 end
 
 -- Inventory panel -------------------------------------------------------------------------------------------

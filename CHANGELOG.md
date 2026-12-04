@@ -5,7 +5,7 @@
 - Performance: NPC health bars no longer keep a 60 times a second timer running forever after the first hit. With F9 on, each hit now updates the bar and its number once and stops the timer, so the red damage trail is gone (HealthBarSnap = false keeps the old trail at a slower 20 times a second, 5 on far NPCs, stopping about 3 seconds after the last hit).
 - The mods no longer take keys the game uses.
   - UI scale: PageUp, PageDown and the reset key are unbound. PageUp and PageDown move the game's camera height again. The Options slider still works.
-  - Benchmark: End is unbound. Start it from the Video settings page, or set `StartKey` in its `config.lua`.
+  - Benchmark: the start key is gone. Start it from the Video settings page. Escape or the shield's Cancel button stops a run. The waypoint record key for route authors stays unbound until you set `RecordKey` in its `config.lua`.
   - Performance: F9 stays the default. Set `ToggleKey` in its `config.lua` to another key, or to `nil` for none.
 - Performance: townspeople no longer walk in slow motion with F9 on. Their path following now runs every frame, and their AI is slowed by the distance to the NPC, not to the spot where it spawned.
 - The README lists the known co-op problems in 0.1.4.
@@ -15,6 +15,7 @@
 - The Mods page switches each mod with the game's own on/off checkbox.
 - The Mods button reads "MODS (update recommended)" and a notice shows once per launch when GitHub lists a newer mod pack release. The native module fetches the release list with Windows' own HTTP client, so no console window opens. Set `update_check = 0` in `SNMAS_Native/native.cfg` to turn the check off.
 - Quest tracker: each tracked quest keeps its own trophy and map marker color. Quests 1 to 3 use the game's red, orange and blue, 4 to 6 add green, purple and cyan, and 7 and up get darker colors, so extra quests no longer share one gold trophy and colors no longer change when other quests are accepted, finished or untracked. Map markers past the third now draw the trophy instead of a plain square.
+- Loadout wheel: the loadout key rows in Esc > Options > Input show the loadout's name ("Loadout: Rogue") instead of "Loadout 1". A loadout with no name, a name that another loadout has, or a position with no loadout shows "Loadout 3". Your keys stay on their positions through a rename, a delete, a reorder and a restart.
 - Loadout icon picker redesigned: shows only icons of items you carry, packed with no empty cells, with a side panel for the left and right hand items and OK, Use left hand icon, Use right hand icon and Cancel buttons. A hand icon follows your equipment. The loadout wheel binds G, B and the optional Shift+1 to 9 only when the game and other mods leave them free, and warns once otherwise. A hotkey whose loadout was deleted warns once and does nothing, and a hotkey that now points at another loadout after a deletion says so on its first press and switches on the next.
 
 ## 0.1.4

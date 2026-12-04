@@ -3,7 +3,7 @@ return {
     ShowMessages = true,
     MessageSeconds = 3,
 
-    -- Set true to bind F3 to F8. Off by default because the game uses function keys. The TestDriver's fake keys
+    -- Set true to bind F3 to F8, with a warning for each key the game or another mod also uses. Off by default because the game uses function keys. The TestDriver's fake keys
     -- work either way, and a real key is ignored while this is off.
     Hotkeys = false,
 

@@ -2,13 +2,18 @@
 --   lua5.4 tests/mock_uiscale.lua
 local ROOT = arg and arg[0]:match("^(.*)/tests/") or "."
 local MOD = ROOT .. "/mods/SNMAS_UIScale"
+package.path = ROOT .. "/mods/shared/?/?.lua;" .. package.path
 local SAVE = MOD .. "/uiscale.txt"
 os.remove(SAVE)
 
 local binds, frames, delays = {}, {}, {}
 Key = setmetatable({}, { __index = function(_, k) return k end })
-function RegisterKeyBind(k, f) binds[k] = f end
+-- Each simulated press moves the clock on, so the helper's double press guard does not swallow the next one.
+local clockOffset, realClock = 0, os.clock
+os.clock = function() return realClock() + clockOffset end
+function RegisterKeyBind(k, f) binds[k] = function(...) clockOffset = clockOffset + 1 return f(...) end end
 function ExecuteInGameThread(f) f() end
+function FName(x) return x end
 function ExecuteInGameThreadAfterFrames(n, f) frames[#frames + 1] = f end
 function ExecuteInGameThreadWithDelay(ms, f) delays[#delays + 1] = f end
 function LoadAsset() end
@@ -135,6 +140,7 @@ settings = setmetatable({}, {
 settings.IsValid = function() return true end
 
 local function load()
+    package.loaded["SNMASCommon"] = nil
     local chunk = assert(loadfile(MOD .. "/Scripts/main.lua"))
     -- debug.getinfo in the mod resolves ROOT from this path.
     chunk()
@@ -152,20 +158,20 @@ function dofile(path)
 end
 load()
 RunFrames()
-check(binds.PAGE_UP and binds.PAGE_DOWN and binds.HOME, "keys set in config are bound")
+check(binds.PageUp and binds.PageDown and binds.Home, "keys set in config are bound")
 check(math.abs(realSettings.ApplicationScale - 0.8) < 1e-6, "startup applies config scale 0.8")
 check(SHARED["UIScale.original"] == 1.0, "original 1.0 kept in shared variable")
 
-binds.PAGE_DOWN() RunFrames()
+binds.PageDown() RunFrames()
 check(math.abs(realSettings.ApplicationScale - 0.75) < 1e-6, "PageDown steps to 0.75")
 check(msgs[#msgs] == "UI scale 75%", "message shows 75%")
 local f = io.open(SAVE) local saved = f:read("l") f:close()
 check(saved == "0.75", "scale saved to uiscale.txt")
 
-binds.PAGE_UP() binds.PAGE_UP() RunFrames()
+binds.PageUp() binds.PageUp() RunFrames()
 check(math.abs(realSettings.ApplicationScale - 0.85) < 1e-6, "PageUp twice steps to 0.85")
 
-for _ = 1, 30 do binds.PAGE_DOWN() end RunFrames()
+for _ = 1, 30 do binds.PageDown() end RunFrames()
 check(math.abs(realSettings.ApplicationScale - 0.4) < 1e-6, "clamped at MinScale 0.4")
 
 -- Hot reload: new Lua state, same engine objects and shared variables.
@@ -175,7 +181,7 @@ check(math.abs(realSettings.ApplicationScale - 0.4) < 1e-6, "reload restores sav
 check(SHARED["UIScale.original"] == 1.0, "reload keeps original 1.0, not the modded value")
 
 STALE = true
-binds.PAGE_UP() RunFrames()
+binds.PageUp() RunFrames()
 check(refreshes == 1, "stale viewport scale triggers one layout refresh")
 STALE = false
 
@@ -188,7 +194,7 @@ check(quests.anchors.Minimum.X == 0 and quests.anchors.Minimum.Y == 0 and quests
 local before = bar.pos.Y
 for _, f in ipairs(loops) do f() end
 check(bar.pos.Y == before, "second pass does not move anything again")
-binds.HOME() RunFrames()
+binds.Home() RunFrames()
 check(math.abs(realSettings.ApplicationScale - 1.0) < 1e-6, "Home resets to original 1.0")
 check(io.open(SAVE) == nil, "reset removes uiscale.txt")
 check(msgs[#msgs] == "UI scale reset to 100%", "reset message")
@@ -341,7 +347,7 @@ check(#box2.kids == 4 and box2.kids[1] == header and box2.kids[2] == created.row
     "without InsertChildAt the row still lands above the first setting row")
 
 -- Keys change the scale while the page is open: the slider follows.
-binds.PAGE_UP() RunFrames() poll()
+binds.PageUp() RunFrames() poll()
 check(math.abs(inner.value - (0.55 - 0.4) / 0.75) < 1e-6 and label.text == "55%", "slider follows PageUp to 55%")
 
 -- Closing the page stops the loop.

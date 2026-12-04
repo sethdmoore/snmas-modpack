@@ -133,6 +133,38 @@ eq(r.status, "bound", "configured key binds despite a conflict") eq(binds.F6 ~= 
 eq(C.Keys.Claim({ mod = "SNMAS_Perf", id = "Off", label = "off", default = "F5", configured = false, onPress = function() end }).status, "off", "false turns the key off")
 eq(binds.F5, nil, "an off key is not registered")
 
+-- A renamed row label, as for a renamed loadout: the action name is what the key belongs to, so a new label after a
+-- restart (a fresh Lua state with the same Input.ini) changes the warning text only.
+local slotIni = "keybinds-slot.ini"
+f = io.open(slotIni, "w")
+f:write('PlayerInputOverrides=(MappingOverrides=(MappingGroups=((ActionMappings=((KeyGroup=(TagName="KeyGroup.KeyboardMouse"),ActionName="LoadoutSlot2",Key=Insert))))))\n')
+f:close()
+for _, label in ipairs({ "Loadout: Rogue", "Loadout: Mage II", "Loadout 2" }) do
+    for k in pairs(loops) do loops[k] = nil end
+    C = Fresh()
+    actions = { { name = "Hotbar2", key = "Two" } }
+    C.config = { InputIni = slotIni }
+    local before = #added
+    r = C.Keys.Claim({ mod = "SNMAS_LoadoutWheel", id = "Slot2", action = "LoadoutSlot2", label = label, default = "Shift+Two",
+        external = true, onPress = function() end })
+    eq(r.status, "unbound", "the default clashes with Hotbar2 under the label " .. label)
+    eq(#added, before, "an external claim adds no mapping under the label " .. label)
+    local seen = #shown
+    fakeTime = fakeTime + 100
+    for _ = 1, 100 do for _, fn in ipairs(loops) do fn() end end
+    eq(shown[#shown], "Warning: " .. label .. " is unbound. Bind it in Esc > Options > Input", "the warning uses the current label " .. label)
+    eq(#shown, seen + 1, "one warning for " .. label)
+    SHARED["SNMAS.keys.warned"], SHARED["SNMAS.keys.nextWarn"] = nil, nil
+end
+-- The player's key for the action is not read as a game binding, so another mod cannot claim Insert by accident.
+C = Fresh()
+actions = {}
+C.config = { InputIni = slotIni }
+eq(C.Keys.Claim({ mod = "SNMAS_Other", id = "i", label = "other", default = "Insert", onPress = function() end }).conflict,
+    "the game's LoadoutSlot2 action", "a saved slot key still counts as taken when the mod has not claimed it")
+C.Keys.Claim({ mod = "SNMAS_LoadoutWheel", id = "Slot2", action = "LoadoutSlot2", label = "Loadout: Rogue", external = true, onPress = function() end })
+os.remove(slotIni)
+
 -- Names the player writes in other styles.
 local p = C.Keys.Parse("PAGE_UP") eq(p.key, "PageUp", "snake case key") eq(C.Keys.Parse("ctrl+shift+F9").shift, true, "modifiers")
 print = realPrint

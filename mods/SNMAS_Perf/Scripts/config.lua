@@ -1,8 +1,11 @@
 return {
     -- Turn everything on at startup, as soon as the main menu exists. F9 still toggles.
     StartEnabled = true,
-    -- Key that turns every optimization on or off, as an Unreal key name. nil leaves it unbound.
-    ToggleKey = "F9",
+    -- Key that turns every optimization on or off, as an Unreal key name, for example "F9" or "Ctrl+F9".
+    -- nil uses F9 when the game and the other SNMAS mods leave it free, and warns once per launch when they do not.
+    -- A key set here is bound even when it clashes, with a warning. false turns the key off. The player can also
+    -- rebind it in Esc > Options > Input.
+    ToggleKey = nil,
     -- Show "Performance mod ON/OFF" on screen when toggling.
     ShowMessages = true,
     MessageSeconds = 3,

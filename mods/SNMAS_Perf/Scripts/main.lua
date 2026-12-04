@@ -967,24 +967,13 @@ if Config.StartEnabled then
     end)
 end
 
--- RegisterKeyBind only sees real keys. The poll also sees the test driver's fake keys, and a press counts once:
--- on the rising edge, and never twice within HotkeyDedupeSeconds.
-local lastF9, f9WasDown = nil, false
-local function PressF9()
-    local now = os.clock()
-    if lastF9 and now - lastF9 < Config.HotkeyDedupeSeconds then return end
-    lastF9 = now
-    local ok, err = pcall(SetAll, not opt.on)
-    if not ok then log("error: %s", tostring(err)) end
-end
-if Config.ToggleKey and Key[Config.ToggleKey] then RegisterKeyBind(Key[Config.ToggleKey], C.OnGameThread(PressF9)) end
-LoopInGameThreadWithDelay(100, function()
-    local down = Config.ToggleKey and C.KeyDown(UEHelpers.GetPlayerController(), Config.ToggleKey)
-    if down and not f9WasDown then PressF9() end
-    f9WasDown = down
-end)
+local toggleKey = C.Keys.Claim({
+    mod = "SNMAS_Perf", id = "Toggle", label = "performance toggle", default = "F9",
+    configured = Config.ToggleKey, configName = "ToggleKey", dedupe = Config.HotkeyDedupeSeconds,
+    onPress = function() local ok, err = pcall(SetAll, not opt.on) if not ok then log("error: %s", tostring(err)) end end,
+})
 
 -- Thousands of short-lived object wrappers make full garbage collections pause the game.
 collectgarbage("generational")
 
-log("loaded from %s (%s toggle all)", ROOT, Config.ToggleKey or "no key")
+log("loaded from %s (%s toggle all)", ROOT, toggleKey.chord or "no key")

@@ -8,11 +8,17 @@ return {
     PickerLabel = "Loadout Icon (wheel open)",
     PickerDefaultKey = "B",
 
-    -- One action per loadout slot, "LoadoutSlot1" to "LoadoutSlot9", that switches to that loadout. They show up on the
-    -- Input settings page as "Loadout 1" to "Loadout 9", unbound, for the player to bind there. SlotBindByDefault = true
-    -- binds Shift plus the number row instead, which also drives the game's own Hotbar and Dodge, see docs/loadout-wheel.md.
+    -- One action per loadout slot, "LoadoutSlot1" to "LoadoutSlot9", that switches to the loadout at that position.
+    -- They show up on the Input settings page unbound, for the player to bind there. The action name stays the same
+    -- whatever the loadouts are called, so a saved binding survives a rename, a delete and a reorder. Only the row
+    -- label changes: SlotNamedLabel plus the loadout's name, cut to SlotLabelMax characters. A slot with no loadout,
+    -- an unnamed loadout or a name that two loadouts share shows SlotLabel plus its position instead.
+    -- SlotBindByDefault = true binds Shift plus the number row instead, which also drives the game's own Hotbar and
+    -- Dodge, see docs/loadout-wheel.md.
     SlotAction = "LoadoutSlot",
     SlotLabel = "Loadout ",
+    SlotNamedLabel = "Loadout: ",
+    SlotLabelMax = 24,
     SlotKeys = { "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine" },
     SlotBindByDefault = false,
     SlotDefaultShift = true,

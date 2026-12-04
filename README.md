@@ -41,7 +41,7 @@ Track more than 3 quests at once. Past 6, the tracker scrolls with `[` and `]` b
 
 ### Benchmark
 
-A repeatable camera flyover that measures frame rate. It may show places you have not reached, so it asks first. Start it from the Video settings page. To also start it with a key, set `StartKey` in its `config.lua`.
+A repeatable camera flyover that measures frame rate. It may show places you have not reached, so it asks first. Start it from the Video settings page. Escape cancels a run.
 
 ### Mod manager
 

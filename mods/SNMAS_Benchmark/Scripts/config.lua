@@ -8,9 +8,9 @@ return {
     HitchMs = 50,
     -- Sets t.MaxFPS 0 during the run and restores it after, so the frame cap does not hide gains.
     LiftFrameCap = true,
-    -- Optional keys, for example "End" and "Delete". Unbound by default because the game uses many keys.
-    -- The start key also aborts a run. F10 opens the console and F11 may toggle fullscreen.
-    StartKey = nil,
+    -- RecordKey appends a waypoint to routes.txt for route authors, for example "End" or "Ctrl+F11". nil leaves it
+    -- unbound. A key set here is bound even when it clashes, with a warning. false turns it off. The player can
+    -- rebind it in Esc > Options > Input.
     RecordKey = nil,
     -- Route that the record key appends to.
     RecordRoute = "recorded",
@@ -42,7 +42,7 @@ return {
     SettingsPageClass = "/Game/UI/OptionsMenu/Pages/VideoSettingsPage.VideoSettingsPage_C",
     ButtonClass = "/Game/UI/OptionsMenu/StyledAutoSettings/StyledRadioButton.StyledRadioButton_C",
     SettingsRows = true,
-    -- Routes to run on the start key, in order. nil runs every route in routes.txt.
+    -- Routes a run flies from the Video settings row, in order. nil runs every route in routes.txt.
     Routes = nil,
     -- The camera height above the player's capsule center for the starter routes, about 3 m above the ground.
     StarterHeightCm = 300,

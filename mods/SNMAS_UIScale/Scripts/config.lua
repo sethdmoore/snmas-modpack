@@ -18,7 +18,7 @@ return {
     -- Logs our settings row next to a native slider row, to compare their layout.
     DebugDumpSettings = true,
 
-    -- Hotkeys, for example "PAGE_UP". Unbound by default because the game uses many keys. Set only keys it leaves free.
+    -- Hotkeys, for example "PAGE_UP". Unbound by default because the game uses many keys. A key that clashes with the game or another SNMAS mod is still bound, with a warning. They also appear in Esc > Options > Input.
     KeyBigger = nil,
     KeySmaller = nil,
     KeyReset = nil,

@@ -1,8 +1,8 @@
 -- SNMAS_Benchmark: camera flyover benchmark. Flies a spawned camera along fixed routes and writes frame times
 -- to bench-<route>-<time>-run<n>.tsv. The player pawn is never moved. Routes may show places a player has not
 -- reached, so the first run asks for a confirm and a shield hides the world while the flyover runs.
--- Start with the Benchmark row in Video settings or request.txt. Escape aborts. No other key is bound unless
--- Config.StartKey (also aborts) or Config.RecordKey (records a waypoint to routes.txt) is set.
+-- Start with the Benchmark row in Video settings or request.txt. Escape or the shield's Cancel button aborts. The
+-- record key, unbound by default, records a waypoint to routes.txt.
 local C = require("SNMASCommon")
 local ROOT, Config, N = C.Init("SNMAS_Benchmark")
 local UEHelpers, log, try = C.UEHelpers, C.log, C.try
@@ -478,16 +478,17 @@ local function WriteStarterRoutes()
     log("wrote starter routes ring and lowpass around %s to %s", spawn and spawn:IsValid() and "the player start" or "the player", ROUTES_FILE)
 end
 
+-- The title map has a pawn too, and flying over it measures a nearly empty scene.
+local function InWorld()
+    local pawn = C.PlayerObjects()
+    return pawn ~= nil and (C.ShortClass(pawn) == N.PlayerCharacterClass.name or C.IsGhost(pawn))
+end
+
 -- names is a list of route names, or nil for the configured default.
 local function Start(names, runs, speed)
     if bench then return end
     local pawn, pc = C.PlayerObjects()
     if not (pawn and pc) then log("no player yet") return end
-    -- The title map has a pawn too, and flying over it measures a nearly empty scene.
-    if C.ShortClass(pawn) ~= N.PlayerCharacterClass.name and not C.IsGhost(pawn) then
-        C.ShowMessage("Benchmark: load into the world first", C.Colors.Red)
-        return
-    end
     local routes = LoadRoutes()
     names = names or Config.Routes
     local chosen = {}
@@ -578,6 +579,10 @@ end
 -- Every way to start goes through here, so the spoiler confirm cannot be skipped.
 local function Request(names, runs, speed)
     if bench then return end
+    if not InWorld() then
+        C.ShowMessage("Benchmark: load into the world first", C.Colors.Red)
+        return
+    end
     if state.confirmed ~= "1" then
         if os.time() > pendingConfirmUntil then
             pendingConfirmUntil = os.time() + Config.ConfirmSeconds
@@ -649,17 +654,14 @@ RegisterKeyBind(Key.ESCAPE, C.OnGameThread(function()
     if bench then Stop("cancelled") end
 end))
 
-local wasStart, wasRecord = false, false
+local recordKey = Config.RecordKey and C.Keys.Claim({
+    mod = "SNMAS_Benchmark", id = "Record", label = "benchmark waypoint", configured = Config.RecordKey, configName = "RecordKey",
+    onPress = function() if not bench then Record(Config.RecordRoute) end end,
+})
+
 local function Poll()
     local _, pc = C.PlayerObjects()
-    local startDown = Config.StartKey and C.KeyDown(pc, Config.StartKey) or false
-    local recordDown = Config.RecordKey and C.KeyDown(pc, Config.RecordKey) or false
     if bench and CancelRequested(pc) then Stop("cancelled") end
-    if startDown and not wasStart then
-        if bench then Stop("aborted") else Request() end
-    end
-    if recordDown and not wasRecord and not bench then Record(Config.RecordRoute) end
-    wasStart, wasRecord = startDown, recordDown
     if UIControl then UIControl.Poll(OnRowPress) end
     local req = ReadFile(REQUEST_FILE)
     if req then
@@ -696,4 +698,4 @@ LoopInGameThreadWithDelay(Config.PollMs, function()
     local ok, err = pcall(Poll)
     if not ok then log("error: %s", tostring(err)) Stop("stopped after an error", C.Colors.Red) end
 end)
-log("loaded (keys: %s start and abort, %s record, Video settings row, request.txt)", Config.StartKey or "none", Config.RecordKey or "none")
+log("loaded (record key: %s, Video settings row, request.txt)", recordKey and recordKey.chord or "none")

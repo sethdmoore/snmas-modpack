@@ -69,7 +69,11 @@ Read from the cooked Blueprints (build 1.10.2.1). Function parameters come from 
 
 ## Loadout slot keys
 
-- `LoadoutSlot1` to `LoadoutSlot9` switch to the loadout at that position. They start unbound. Each shows on the Input page as "Loadout 1" to "Loadout 9", through the game's own rebind control, where the player picks a key. `SlotBindByDefault = true` in `config.lua` binds Shift+1 to Shift+9 instead.
+- `LoadoutSlot1` to `LoadoutSlot9` switch to the loadout at that position. They start unbound. Each shows on the Input page through the game's own rebind control, where the player picks a key. The row label is the loadout's name, for example "Loadout: Rogue". `SlotBindByDefault = true` in `config.lua` binds Shift+1 to Shift+9 instead.
+- Row labels: the label is a separate text on the Input row (`InputRow_C.Label` and its `LabelText`), and the rebind control gets the action name apart from it. So the action stays `LoadoutSlot<n>` and only the label follows the loadout at position n. Input.ini keys bindings by action name, so a binding survives a rename, a delete, a reorder and a restart with no migration. The bindings belong to positions, not to loadout names. After a reorder the key at position 2 opens whatever is second, and its row says so.
+  - The mod reads the names every `KeyRefreshSeconds` while the wheel is closed, and rewrites the labels of the rows on a live Input page when they change.
+  - An unnamed loadout, a name that another loadout shares (compared without case), and a position with no loadout show "Loadout <n>". A name longer than `SlotLabelMax` characters is cut and ends in "...". Control characters become spaces.
+  - A name never enters an action name or Input.ini, so characters that Unreal action names reject do no harm.
 - The mod polls the keys, so it also sees the test driver's fake keys. A key press counts once, and Shift, Ctrl and Alt must match the binding exactly.
 - A slot with no loadout, or the loadout that is already active, does nothing.
 - Conflicts in `DefaultInput.ini`: the number keys are the game's `Hotbar 1` to `Hotbar 9` with no modifier set, and Unreal treats an unset modifier as "any", so Shift+1 also presses Hotbar 1. `LeftShift` is also the game's `Dodge`, so pressing Shift dodges. That is why the slots start unbound. Nothing else in the file uses Shift, Ctrl or Alt with 1 to 9.

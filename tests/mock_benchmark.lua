@@ -151,7 +151,11 @@ local realPrint = print
 function print(...) printed[#printed + 1] = table.concat({ ... }, " ") end
 ModRef = { SetSharedVariable = function(_, k, v) SHARED[k] = v end, GetSharedVariable = function(_, k) return SHARED[k] end }
 function FName(x) return x end
-function LoopInGameThreadWithDelay(_, f) loop = f end
+local loops = {}
+function LoopInGameThreadWithDelay(_, f)
+    loops[#loops + 1] = f
+    loop = function() for _, g in ipairs(loops) do g() end end
+end
 Key = setmetatable({}, { __index = function(_, k) return k end })
 local binds = {}
 function RegisterKeyBind(k, f) binds[k] = f end
@@ -229,6 +233,7 @@ function StaticFindObject(path)
     if not classes[path] then
         local c = Obj("class")
         c.path = path
+        if path:find("Default__InputSettings", 1, true) then c.bF11TogglesFullscreen = false end
         c.Create = function(_, _, cls)
             if cls.path:find("RadioButton", 1, true) then
                 local b = Obj("Button")
@@ -263,33 +268,44 @@ local function pump(max, hitchAt)
     end
     return n
 end
-local function tap(key) keys[key] = true loop() keys[key] = nil loop() end
+local clockOffset, realClock = 0, os.clock
+os.clock = function() return realClock() + clockOffset end
+local function tap(key) clockOffset = clockOffset + 1 keys[key] = true loop() keys[key] = nil loop() end
 local function printedMatch(p) for _, l in ipairs(printed) do if l:find(p) then return l end end end
+local function request(text) local f = io.open(MOD .. "/request.txt", "w") f:write(text .. "\n") f:close() loop() end
 local function lastView() return viewLog[#viewLog] end
 
 dofile(MOD .. "/Scripts/main.lua")
 local boundKeys = {}
 for k in pairs(binds) do boundKeys[#boundKeys + 1] = k end
+table.sort(boundKeys)
 eq(table.concat(boundKeys, ","), "ESCAPE", "only Escape is bound by default")
-tap("End") tap("Delete")
-eq(#viewLog + #messages, 0, "End and Delete do nothing by default")
+pawnClass = "BP_TitlePawn_C"
+request("run")
+eq(#viewLog, 0, "a run request on the title screen starts nothing")
+eq(messages[#messages], "Benchmark: load into the world first", "the title screen shows a notice")
+eq(io.open(MOD .. "/state.txt") == nil, true, "no spoiler confirm on the title screen")
+pawnClass = "BP_PlayerCharacter_C"
+tap("F11") tap("End") tap("Delete")
+eq(#viewLog + #messages, 1, "F11, End and Delete do nothing by default (the one message is the title notice)")
 local realDofile = dofile
 function dofile(path)
     local cfg = realDofile(path)
-    if path:find("config.lua", 1, true) then cfg.StartKey, cfg.RecordKey = "End", "Delete" end
+    if path:find("config.lua", 1, true) then cfg.RecordKey = "Delete" end
     return cfg
 end
+loops = {}
+C.Keys.Reset()
 dofile(MOD .. "/Scripts/main.lua")
 eq(#viewLog, 0, "an idle load leaves the view alone")
 
 -- A full run through both starter routes.
-local function request(text) local f = io.open(MOD .. "/request.txt", "w") f:write(text .. "\n") f:close() loop() end
 request("starter")
-tap("End")
+request("run")
 eq(#viewLog, 0, "the first start only shows the spoiler warning") eq(cvars["t.MaxFPS"], 140, "warning leaves the cap alone")
 eq(messages[#messages]:find("Spoiler warning", 1, true) ~= nil, true, "spoiler warning message")
 eq(#cams, 0, "no camera before the confirm")
-tap("End")
+request("run")
 eq(viewLog[1], "Cam1", "view switches to the camera") eq(cvars["t.MaxFPS"], 0, "frame cap lifted")
 eq(ignoreMove, 1, "move input ignored once") eq(ignoreLook, 1, "look input ignored once") eq(pawn.bCanBeDamaged, false, "player invulnerable during the run")
 eq(#shields, 1, "shield shown") eq(shields[1].shown, true, "shield added to the viewport")
@@ -333,7 +349,7 @@ request("run lowpass 2 6000")
 eq(#shields, 1, "no shield when it is off")
 eq(cvars["t.MaxFPS"], 0, "cap lifted again") eq(lastView(), "Cam2", "second run uses a new camera")
 pump(50)
-tap("End")
+request("abort")
 eq(lastView(), "Pawn", "abort restores the view target to the pawn") eq(cams[2].valid, false, "abort destroys the camera")
 eq(cvars["t.MaxFPS"], 140, "abort restores the cap") eq(messages[#messages], "Benchmark aborted", "abort message")
 pump(50)
@@ -370,7 +386,7 @@ request("runcvar r.SSGI.Enable 0")
 request("run sea-ring")
 eq(cvars["r.SSGI.Enable"], 0, "run cvar applied") eq(printedMatch("r.SSGI.Enable=0") == nil, true, "summary comes after the run")
 pump(30)
-tap("End")
+request("abort")
 eq(cvars["r.SSGI.Enable"], 1, "run cvar restored on abort")
 request("runcvar clear")
 
@@ -417,6 +433,8 @@ eq(cvars["t.MaxFPS"], 0, "cap lifted for the reload case") eq(shields[#shields].
 local liveShield = shields[#shields]
 local liveCam = cams[#cams]
 frames = {}
+loops = {}
+C.Keys.Reset()
 dofile(MOD .. "/Scripts/main.lua")
 eq(liveShield.valid, false, "reload removes the shield")
 eq(lastView(), "Pawn", "reload restores the view") eq(liveCam.valid, false, "reload destroys the camera") eq(cvars["t.MaxFPS"], 140, "reload restores the cap") eq(ignoreMove, 0, "reload releases input") eq(pawn.bCanBeDamaged, true, "reload restores damage")

@@ -337,6 +337,8 @@ local ctl = wheelRow and wheelRow.Content1.children[1]
 check(ctl and ctl.ActionName and ctl.ActionName:ToString() == "LoadoutWheel", "wheel row's control bound to LoadoutWheel")
 check(ctl and ctl.KeyGroup and ctl.KeyGroup.TagName == "KeyGroup.KeyboardMouse", "control copies the native key group")
 check(wheelRow and wheelRow.LabelTextBlock.text == "Loadout Wheel", "wheel row label")
+check(rows[4].LabelTextBlock.text == "Loadout: Melee" and rows[6].LabelTextBlock.text == "Loadout: Archer"
+    and rows[7].LabelTextBlock.text == "Loadout 4", "slot rows show the loadout names, and the position when there is no loadout")
 tick(3)
 check(#inputList.children == 12, "rows are not added twice")
 
@@ -882,6 +884,70 @@ local w2 = wheelObj()
 check(w2 ~= w and shown(w2), "wheel opens again after the reload")
 check(slotTex(w2, 1) and slotTex(w2, 1).path == chosen, "saved icon choice loaded after reload")
 down.V = false tick()
+
+-- Slot row labels follow the loadout names while the actions and the player's keys stay put
+do
+    local function chord(keysDown)
+        for _, k in ipairs(keysDown) do down[k] = true end
+        tick(2)
+        for _, k in ipairs(keysDown) do down[k] = false end
+        tick(2)
+    end
+    local function setNames(list) loadoutNames = list comp.NewLoadouts = LoadoutsArr() later(20) end
+    local function label(i) return inputList.children[3 + i].LabelTextBlock.text end
+    local function actionOf(i) return inputList.children[3 + i].Content1.children[1].ActionName:ToString() end
+    local rowCount = #inputList.children
+    setNames({ "Melee", "Mage", "Archer" })
+    check(label(1) == "Loadout: Melee" and label(3) == "Loadout: Archer", "row labels start from the loadout names")
+    setNames({ "Melee", "Mage II", "Archer" })
+    check(label(2) == "Loadout: Mage II", "a rename changes the row label (" .. label(2) .. ")")
+    check(actionOf(2) == "LoadoutSlot2" and #inputList.children == rowCount, "a rename keeps the action name and adds no row")
+    comp.CurrentLoadout = 0
+    local before = #changed
+    chord({ "LeftShift", "Two" })
+    check(#changed == before + 1 and changed[#changed] == 1, "the player's key still switches after a rename")
+    setNames({ "Archer", "Melee", "Mage II" })
+    check(label(1) == "Loadout: Archer" and label(2) == "Loadout: Melee" and label(3) == "Loadout: Mage II",
+        "a reorder moves the names, the keys stay on their positions")
+    check(actionOf(1) == "LoadoutSlot1" and actionOf(3) == "LoadoutSlot3", "a reorder keeps the action names")
+    setNames({ "Archer", "Melee" })
+    check(label(3) == "Loadout 3" and label(2) == "Loadout: Melee", "a deleted loadout leaves the position label")
+    LASTMSG = nil
+    chord({ "LeftShift", "Three" })
+    check(LASTMSG ~= nil and LASTMSG:find("Shift+3", 1, true) ~= nil and LASTMSG:find("deleted", 1, true) ~= nil,
+        "the slot shift warning still shows after a delete (" .. tostring(LASTMSG) .. ")")
+    setNames({ "Mage", "mage", "Archer" })
+    check(label(1) == "Loadout 1" and label(2) == "Loadout 2" and label(3) == "Loadout: Archer",
+        "a name two loadouts share falls back to the position (" .. label(1) .. ", " .. label(2) .. ")")
+    setNames({ "", "None", "Archer" })
+    check(label(1) == "Loadout 1" and label(2) == "Loadout 2", "an empty name falls back to the position")
+    setNames({ "Line\nTwo\tTabbed", string.rep("x", 40), "Caf\u{E9} Gr\u{FC}n" })
+    check(label(1) == "Loadout: Line Two Tabbed", "control characters become spaces (" .. label(1) .. ")")
+    check(label(2) == "Loadout: " .. string.rep("x", 24) .. "...", "a long name is cut (" .. label(2) .. ")")
+    check(label(3) == "Loadout: Caf\u{E9} Gr\u{FC}n", "spaces and non-ASCII letters stay")
+    setNames({ "Melee", "Mage", "Archer" })
+end
+
+-- A restart reads the names again, and the saved keys still point at the same actions
+do
+    loadoutNames = { "Rogue", "Mage", "Archer" }
+    comp.NewLoadouts = LoadoutsArr()
+    for h in pairs(loops) do loops[h] = nil end
+    local rowCount = #inputList.children
+    local okR, errR = pcall(dofile, MOD .. "/Scripts/main.lua")
+    check(okR, "restart works " .. tostring(errR or ""))
+    later(20) tick(2)
+    check(#inputList.children == rowCount, "a restart adds no duplicate rows")
+    check(inputList.children[4].LabelTextBlock.text == "Loadout: Rogue" and inputList.children[4].Content1.children[1].ActionName:ToString() == "LoadoutSlot1",
+        "after a restart the row shows the loadout name on the same action")
+    comp.CurrentLoadout = 2
+    local before = #changed
+    down.LeftShift, down.One = true, true tick(2) down.LeftShift, down.One = false, false tick(2)
+    check(#changed == before + 1 and changed[#changed] == 0, "after a restart the saved key still switches (" .. #changed - before .. ")")
+    loadoutNames = { "Melee", "Mage", "Archer" }
+    comp.NewLoadouts = LoadoutsArr()
+    later(20)
+end
 
 -- Key conflicts: a default key another action uses is left unbound, with one warning
 do

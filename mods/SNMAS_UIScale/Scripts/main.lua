@@ -695,12 +695,16 @@ if Config.SettingsSlider then
     end)
 end
 
-local function OnGameThread(f)
-    return function() ExecuteInGameThread(function() local ok, err = pcall(f) if not ok then log("error: %s", tostring(err)) end end) end
+-- The shared library loads only when a key is set, so a default install does not depend on it.
+local function ClaimKey(id, label, configName, press)
+    if not Config[configName] then return end
+    local C = require("SNMASCommon")
+    C.Keys.Claim({ mod = "SNMAS_UIScale", id = id, label = label, configured = Config[configName], configName = configName, dedupe = 0.2,
+        onPress = function() local ok, err = pcall(press) if not ok then log("error: %s", tostring(err)) end end })
 end
-if Config.KeyBigger then RegisterKeyBind(Key[Config.KeyBigger], OnGameThread(function() Step(Config.Step) end)) end
-if Config.KeySmaller then RegisterKeyBind(Key[Config.KeySmaller], OnGameThread(function() Step(-Config.Step) end)) end
-if Config.KeyReset then RegisterKeyBind(Key[Config.KeyReset], OnGameThread(Reset)) end
+ClaimKey("Bigger", "UI scale up", "KeyBigger", function() Step(Config.Step) end)
+ClaimKey("Smaller", "UI scale down", "KeySmaller", function() Step(-Config.Step) end)
+ClaimKey("Reset", "UI scale reset", "KeyReset", Reset)
 
 -- Apply as early as possible so the main menu already uses the scale.
 ExecuteInGameThread(function()
