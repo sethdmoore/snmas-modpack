@@ -1,10 +1,5 @@
 -- Game names SNMAS_UIScale depends on. The format is described in shared/SNMASCommon/names.lua.
 return {
-    MessagePackage = { kind = "asset", name = "/Game/UI/UI/Player/OnScreenErrorMsg", how = "LoadAsset for the message widget" },
-    MessageClass = {
-        kind = "class", name = "/Game/UI/UI/Player/OnScreenErrorMsg.OnScreenErrorMsg_C",
-        asset = "/Game/UI/UI/Player/OnScreenErrorMsg", how = "StaticFindObject for the on-screen message",
-    },
     HudClass = {
         kind = "class", name = "UI_Player_C", asset = "/Game/UI/UI/Player/UI_Player",
         how = "FindFirstOf, the player HUD whose canvas parts get re-anchored",
@@ -36,10 +31,6 @@ return {
     SettingRowPlaceholder = {
         kind = "text", name = "SETTING LABEL", asset = "/Game/UI/OptionsMenu/SettingRow",
         how = "LabelText designer text, marks a row this mod added before its label was set",
-    },
-    MessageFunction = {
-        kind = "function", name = "SetErrorMessage", asset = "/Game/UI/UI/Player/OnScreenErrorMsg",
-        how = "called on the message widget with (Message, ErrorColorOverride, Duration)",
     },
     SettingRowContent = {
         kind = "property", name = "SettingContent", asset = "/Game/UI/OptionsMenu/SettingRow",
@@ -75,7 +66,6 @@ return {
         how = "StaticFindObject, re-applies the resolution to refresh the layout",
     },
     WidgetLayoutLibrary = { kind = "engine", name = "/Script/UMG.Default__WidgetLayoutLibrary", how = "viewport size and scale" },
-    WidgetBlueprintLibrary = { kind = "engine", name = "/Script/UMG.Default__WidgetBlueprintLibrary", how = "creates widgets" },
     SlateBlueprintLibrary = { kind = "engine", name = "/Script/UMG.Default__SlateBlueprintLibrary", how = "geometry in the debug dump" },
     CanvasPanelClass = { kind = "engine", name = "CanvasPanel", how = "class name compared on the HUD root" },
     CanvasPanelSlotClass = { kind = "engine", name = "CanvasPanelSlot", how = "class name compared on HUD slots" },

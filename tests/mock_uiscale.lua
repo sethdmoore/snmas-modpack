@@ -116,6 +116,14 @@ function StaticFindObject(p)
     if p:find("StyledSliderSetting_C") then return SLIDER_CLASS end
     if p:find("VideoSettingsPage_C") and PAGE_CLASS_LOADED == false then return Obj({ valid = false, IsValid = function() return false end }) end
     if p:find("VideoSettingsPage_C") then return Named("VideoSettingsPage_C", "WidgetBlueprintGeneratedClass") end
+    if p:find(":SetErrorMessage") then
+        return Obj({ ForEachProperty = function(_, cb)
+            for _, prop in ipairs({ { "Message", "StrProperty" }, { "ErrorColorOverride", "StructProperty" }, { "Duration", "FloatProperty" } }) do
+                cb({ GetFName = function() return { ToString = function() return prop[1] end } end,
+                     GetClass = function() return { GetFName = function() return { ToString = function() return prop[2] end } end } end })
+            end
+        end })
+    end
     return Obj()
 end
 package.preload.UEHelpers = function()
@@ -160,7 +168,7 @@ load()
 RunFrames()
 check(binds.PageUp and binds.PageDown and binds.Home, "keys set in config are bound")
 check(math.abs(realSettings.ApplicationScale - 0.8) < 1e-6, "startup applies config scale 0.8")
-check(SHARED["UIScale.original"] == 1.0, "original 1.0 kept in shared variable")
+check(tonumber(SHARED["UIScale.original"]) == 1.0, "original 1.0 kept in shared variable")
 
 binds.PageDown() RunFrames()
 check(math.abs(realSettings.ApplicationScale - 0.75) < 1e-6, "PageDown steps to 0.75")
@@ -178,7 +186,17 @@ check(math.abs(realSettings.ApplicationScale - 0.4) < 1e-6, "clamped at MinScale
 binds = {}
 load() RunFrames()
 check(math.abs(realSettings.ApplicationScale - 0.4) < 1e-6, "reload restores saved 0.4")
-check(SHARED["UIScale.original"] == 1.0, "reload keeps original 1.0, not the modded value")
+check(tonumber(SHARED["UIScale.original"]) == 1.0, "reload keeps original 1.0, not the modded value")
+
+-- An earlier version stored the original as a number.
+binds = {}
+SHARED["UIScale.original"] = 1.0
+load() RunFrames()
+check(SHARED["UIScale.original"] == 1.0 and realSettings.ApplicationScale < 1.0, "reload from an old numeric original keeps it")
+binds.Home() RunFrames()
+check(math.abs(realSettings.ApplicationScale - 1.0) < 1e-6, "reset after an old numeric original restores 1.0")
+binds = {}
+load() RunFrames()
 
 STALE = true
 binds.PageUp() RunFrames()

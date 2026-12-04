@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- UI scale: now uses the shared SNMASCommon library like the other mods, so it needs the `shared` folder next to it (the zip includes it). It also reads `config.user.lua`.
+
 ## 0.1.5-beta.2
 
 - The zip no longer includes the quest limit patch, so the game's own limit of 3 tracked quests applies. In co-op the patch may have caused quest markers to point at the wrong place. Uninstall the old version first, which removes the patch.
