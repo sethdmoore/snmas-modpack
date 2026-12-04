@@ -30,7 +30,7 @@ Mods. Each mod's `Scripts/` holds `main.lua` (code), `config.lua` (settings with
 - `mods/SNMAS_QuestTracker/`: tracker scaling and more quests. `pak/` builds the 3-quest limit pak.
 - `mods/SNMAS_TestDriver/`: dev only, runs `cmd.txt` input, never ships. Extra: `parse`, `levelwatch`, `loadtimer`.
 - `mods/SNMAS_UIScale/`: PageUp and PageDown scale the game UI. `main.lua` only.
-- `mods/shared/SNMASCommon/`: shared helpers. `SNMASCommon.lua`, `Keys.lua` (key binds), `RadioRow.lua` (settings rows), `names.lua`.
+- `mods/shared/SNMASCommon/`: shared helpers. `SNMASCommon.lua`, `Keys.lua` (key binds), `RadioRow.lua` (settings rows), `Widgets.lua` (widget tree helpers), `names.lua`.
 
 Tests:
 
@@ -47,6 +47,7 @@ Tests:
 - `tests/mock_questtracker.lua`: SNMAS_QuestTracker.
 - `tests/mock_testdriver.lua`: SNMAS_TestDriver.
 - `tests/mock_uiscale.lua`: SNMAS_UIScale.
+- `tests/mock_widgets.lua`: the shared widget helpers and basics.
 - `tests/size.sh`: fails when a hand-written source file is over 600 lines.
 - `tests/size-allow.txt`: files allowed over 600 lines, each with its maximum count.
 

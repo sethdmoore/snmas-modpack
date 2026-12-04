@@ -42,6 +42,45 @@ local log = C.log
 function C.try(f, ...) local ok, v = pcall(f, ...) if ok then return v end return nil end
 local try = C.try
 
+function C.Valid(o) return o ~= nil and try(function() return o:IsValid() end) == true end
+function C.Name(o, fallback) return try(function() return o:GetFName():ToString() end) or fallback or "?" end
+function C.Addr(o) return try(function() return o:GetAddress() end) end
+
+-- Pass the stack level of the file whose mod folder you want, 1 for the caller.
+function C.ModRoot(level)
+    local src = debug.getinfo((level or 1) + 1, "S").source:gsub("^@", "")
+    return src:match("^(.*)[/\\]Scripts[/\\][^/\\]+$") or "."
+end
+
+-- Binary mode by default, so the Windows game does not rewrite line endings.
+function C.ReadFile(path, mode)
+    local f = io.open(path, mode or "rb")
+    if not f then return nil end
+    local t = f:read("a")
+    f:close()
+    return t
+end
+
+-- Finds an object, loading its package when it is not in memory. quiet skips the LoadAsset and the log line.
+function C.LoadObject(path, package, quiet)
+    local o = StaticFindObject(path)
+    if not C.Valid(o) and not quiet then
+        pcall(LoadAsset, package or path:match("^(.-)%."))
+        o = StaticFindObject(path)
+    end
+    if C.Valid(o) then return o end
+    if not quiet then log("object not found: %s", path) end
+    return nil
+end
+
+-- Wraps f so an error is logged with label and not thrown.
+function C.Guard(f, label)
+    return function(...)
+        local ok, err = pcall(f, ...)
+        if not ok then log("error: %s%s", label and (label .. ": ") or "", tostring(err)) end
+    end
+end
+
 function C.ShortClass(obj) return obj:GetClass():GetFName():ToString() end
 
 function C.PlayerObjects()
@@ -96,7 +135,23 @@ C.Flags = {
     ProfileRunning = "SNMAS.profileRunning", -- the F7 class profile is switching ticks off and on
     PerfPaused = "SNMAS.perfPaused",         -- the performance mod's per-frame loop is paused
     TestKeys = "SNMAS.test.keys",            -- keys the dev-only test driver holds down, like "G,B"
+    TestClick = "SNMAS.test.click",          -- the test driver clicks the hovered button once
 }
+
+-- A mod keeps its widget in a shared variable so a hot reload can remove it. This returns the old widget when it is
+-- still valid and clears the variable.
+function C.TakeWidget(varName)
+    local ok, w = pcall(function() return ModRef:GetSharedVariable(varName) end)
+    pcall(function() ModRef:SetSharedVariable(varName, nil) end)
+    if ok and C.Valid(w) then return w end
+    return nil
+end
+
+function C.TakeTestClick()
+    if not C.GetFlag(C.Flags.TestClick) then return false end
+    C.SetFlag(C.Flags.TestClick, false)
+    return true
+end
 
 -- True when the real key is down, or the test driver holds it down. Poll keys with this so agents can script them.
 function C.KeyDown(pc, keyName)
@@ -234,5 +289,6 @@ function C.ShowMessage(text, color)
 end
 
 C.Keys = dofile(here .. "/Keys.lua")(C)
+C.Widgets = dofile(here .. "/Widgets.lua")(C)
 
 return C
