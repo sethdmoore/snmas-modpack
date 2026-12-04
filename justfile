@@ -23,6 +23,7 @@ lint: check-windows-cmd check-install-txt
     mapfile -t files < <(find mods tests tools -name "*.lua" -not -path "*/pak/build/*")
     {{luac}} -p "${files[@]}"
     echo "lint: ${#files[@]} files ok"
+    LUAC={{luac}} tools/check-globals.sh
     tools/check-ps1.sh windows/installer.ps1 windows/uninstaller.ps1
     bash -n linux/install.sh linux/uninstall.sh linux/common.sh
     echo "lint: shell scripts ok"

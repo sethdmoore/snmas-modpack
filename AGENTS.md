@@ -63,6 +63,7 @@ Tools:
 - `tools/uasset.py`: reads cooked `.uasset` headers for `verify_names.py`.
 - `tools/manifest_json.lua`: prints a `names.lua` as JSON for `verify_names.py`.
 - `tools/game-baseline.json`: hashes of the recorded install, from `just record-baseline`.
+- `tools/check-globals.sh`: fails on a global that Lua and UE4SS do not define. Part of `just lint`.
 - `tools/check-ps1.sh`: static checks on the PowerShell scripts.
 - `tools/prof-collect.sh`: collects profiler windows into a results file.
 - `tools/prof-window.sh`: prints profiler windows logged since a byte offset.
