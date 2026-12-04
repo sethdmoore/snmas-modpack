@@ -11,6 +11,7 @@ if Config.FarWidgetTick then
     Config.LocalOnlyClasses[N.WidgetComponentClass.name] = true
 end
 
+local NpcSim
 local opt = {
     playerAddrs = {}, netCur = {}, netObjByAddr = {},
     on = false, owners = {}, ownerByAddr = {}, seen = {}, count = 0, cursor = 1, pawn = nil,
@@ -534,6 +535,10 @@ local function Step()
     local locs = OtherPlayerLocations(pawn)
     UpdateMode(#locs)
     NetUpdatePass(px, py, pz, locs)
+    if NpcSim then
+        -- Only the machine that decides the AI, and only when every other player's position is known.
+        NpcSim.Step(px, py, pz, locs, not opt.client and (opt.players or 0) <= #locs + 1)
+    end
     Lap("players")
 
     -- os.clock under Wine ticks in whole milliseconds, so the count limit is what actually bounds a step.
@@ -693,6 +698,7 @@ local function Step()
         end
         log("cost per frame, average ms (worst ms) over %d frames: %s", n, table.concat(parts2, ", "))
         opt.cost = { frames = 0 }
+        if NpcSim then log("%s", NpcSim.Report()) end
         if (opt.players or 0) > 1 or #(opt.otherLocs or {}) > 0 then
             local near = math.huge
             for _, l in ipairs(opt.otherLocs or {}) do
@@ -813,6 +819,7 @@ local function SetAll(on)
     else
         SetMenu(false)
         opt.on = false
+        if NpcSim then NpcSim.ReleaseAll() end
         local q = { i = 1 }
         for _, rec in ipairs(opt.owners) do
             for _, e in ipairs(rec.items) do q[#q + 1] = e end
@@ -940,6 +947,19 @@ pcall(function()
         if opt.on then BuildClasses() ResetTracking() end
     end)
 end)
+
+if Config.NpcSim then
+    local ok, mod = pcall(dofile, ROOT .. "/Scripts/npcsim.lua")
+    if ok then
+        NpcSim = mod.New({
+            C = C, Config = Config, N = N, log = log, try = try, world = UEHelpers.GetWorld,
+            isPlayer = function(a) return opt.playerAddrs[a:GetAddress()] == true end,
+            pauseFile = Config.NpcSimPauseFile and (ROOT .. "/" .. Config.NpcSimPauseFile),
+        })
+    else
+        log("npc sim not loaded: %s", tostring(mod))
+    end
+end
 
 LoopInGameThreadAfterFrames(1, Step)
 

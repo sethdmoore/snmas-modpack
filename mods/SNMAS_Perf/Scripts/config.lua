@@ -280,4 +280,46 @@ return {
     RiskyCVars = {
         "a.ForceParallelAnimUpdate",
     },
+
+    -- NPC route simulation, off by default and active only while F9 is on. A townsperson that every player is
+    -- farther from than NpcSimDistance and that was not drawn recently keeps its movement tick off while it walks
+    -- to a task node. The mod places it along the game's own navmesh path at its walk speed. When the NPC stops
+    -- qualifying (a player closer than NpcSimDistance - NpcSimHysteresis, drawn, combat, dialogue) movement
+    -- returns at once, with no teleport. Tested in the game with no measurable FPS gain, so it stays off.
+    NpcSim = false,
+    NpcSimDistance = 5000,
+    NpcSimHysteresis = 1000,
+    -- Seconds between placements along the path.
+    NpcSimStepSeconds = 0.5,
+    -- Longest elapsed time one placement may cover, so a hitch does not make an NPC jump far.
+    NpcSimMaxDelta = 2,
+    -- Seconds an NPC counts as recently drawn.
+    NpcSimRenderedSeconds = 2,
+    -- NPCs are listed again every NpcSimScanSeconds and each is judged at most every NpcSimEvalSeconds, NpcSimPerFrame per frame.
+    NpcSimScanSeconds = 10,
+    NpcSimEvalSeconds = 1,
+    NpcSimPerFrame = 8,
+    -- Shorter walks than this (Unreal units left on the path) are left to the game.
+    NpcSimMinRemaining = 400,
+    NpcSimMinSpeed = 40,
+    NpcSimSpeedScale = 1.0,
+    -- Units added above the capsule's half height, so the NPC is never placed inside the floor.
+    NpcSimLift = 3,
+    -- How far the waypoint path following aims at may be from the replayed path before the MoveTo counts as replaced.
+    NpcSimPathTolerance = 80,
+    -- Seconds after an arrival before the NPC may be simulated again, so path following can finish the MoveTo.
+    NpcSimHoldSeconds = 2,
+    -- Turned off for the session when this many path reads in a row fail and none ever worked.
+    NpcSimMaxFailures = 10,
+    -- Values of the NPC's LifeState that mean not alive or not awake.
+    NpcSimBadLifeStates = { [2] = true, [3] = true },
+    -- A far, unseen NPC that stands still (idle path following, or not yet set up by the game) also loses its movement
+    -- tick. Standing NPCs are judged every NpcSimStandStepSeconds. NpcSimStandMaxSpeed is the sideways speed in
+    -- units per second below which an NPC counts as standing.
+    NpcSimStanding = true,
+    NpcSimStandStepSeconds = 1,
+    NpcSimStandMaxSpeed = 5,
+    -- While a file with this name exists in the mod folder the simulation is paused and every NPC is given back,
+    -- for A/B measurements without a restart. false does not look for a file.
+    NpcSimPauseFile = false,
 }

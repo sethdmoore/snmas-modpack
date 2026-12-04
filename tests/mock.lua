@@ -4,7 +4,7 @@ local MODS = arg[1]
 package.path = MODS .. "/shared/?/?.lua;" .. package.path
 -- MOCK_GPU=<preset> runs SNMAS_Perf with that GpuPreset and an 80 percent resolution scale.
 local realDofile = dofile
-local perfEnv = os.getenv("MOCK_GPU") or os.getenv("MOCK_HB") or os.getenv("MOCK_HBHOOK") or os.getenv("MOCK_HBSNAP") or os.getenv("MOCK_SHADOW") or os.getenv("MOCK_WX") or os.getenv("MOCK_LOAD") or os.getenv("MOCK_MENUCAP") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_NETRATE") or os.getenv("MOCK_EXEMPT")
+local perfEnv = os.getenv("MOCK_GPU") or os.getenv("MOCK_HB") or os.getenv("MOCK_HBHOOK") or os.getenv("MOCK_HBSNAP") or os.getenv("MOCK_SHADOW") or os.getenv("MOCK_WX") or os.getenv("MOCK_LOAD") or os.getenv("MOCK_MENUCAP") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_NETRATE") or os.getenv("MOCK_EXEMPT") or os.getenv("MOCK_NPCSIM")
 if true then
   function dofile(path)
     local cfg = realDofile(path)
@@ -14,6 +14,7 @@ if true then
       if MP_P2 or os.getenv("MOCK_MP") or os.getenv("MOCK_CLIENT") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_EXEMPT") or os.getenv("MOCK_HB") then cfg.CoopMaxRescanPerFrame = 100 end
       if os.getenv("MOCK_MPCOSMETIC") then cfg.CoopThrottleReplicated = false end
       if os.getenv("MOCK_HB") then cfg.HealthBarTimer = true end
+      if os.getenv("MOCK_NPCSIM") then cfg.NpcSim = true end
       if os.getenv("MOCK_HBHOOK") then cfg.HealthBarIdleSeconds = 0 cfg.HealthBarSnap = false end
       if os.getenv("MOCK_EXEMPT") then cfg.CoopRemoteExempt = { RPGCharacterMovementComponent = true } end
       if os.getenv("MOCK_NETRATE") then

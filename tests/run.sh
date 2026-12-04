@@ -114,6 +114,10 @@ check "$wx" $'fake key F5:\ttrue\theld again no repeat:\ttrue'
 check "$wx" $'real key right after the fake one adds none:\ttrue'
 
 
+nsim=$(cd "$TMP" && MOCK_NPCSIM=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+if grep -q 'error:\|npc sim not loaded\|stack traceback' <<<"$nsim"; then echo "FAIL  errors with NpcSim on"; fail=1; else echo "ok    no errors with NpcSim on"; fi
+if grep -qE '^    NpcSim = true' mods/SNMAS_Perf/Scripts/config.lua; then echo "FAIL  NpcSim must default to false"; fail=1; else echo "ok    NpcSim defaults to false"; fi
+
 reload=$(cd "$TMP" && "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" reload 2>&1)
 check "$reload" $'after full restore throttled:\t0\turo left on:\t0'
 check "$reload" $'before reload throttled:\t[1-9]'
@@ -138,5 +142,6 @@ other "SNMAS_Benchmark mock" tests/mock_benchmark.lua
 other "SNMASCommon key binding mock" tests/mock_keybinds.lua
 other "SNMAS_QuestTracker mock" tests/mock_questtracker.lua mods/SNMAS_QuestTracker/Scripts/main.lua
 other "SNMAS_ProfilerOverlay mock" tests/mock_profileroverlay.lua
+other "SNMAS_Perf NPC route simulation mock" tests/mock_npcsim.lua
 
 exit $fail

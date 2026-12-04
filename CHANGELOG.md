@@ -8,6 +8,7 @@
   - Benchmark: the start key is gone. Start it from the Video settings page. Escape or the shield's Cancel button stops a run. The waypoint record key for route authors stays unbound until you set `RecordKey` in its `config.lua`.
   - Performance: F9 stays the default. Set `ToggleKey` in its `config.lua` to another key, or to `nil` for none.
 - Performance: townspeople no longer walk in slow motion with F9 on. Their path following now runs every frame, and their AI is slowed by the distance to the NPC, not to the spot where it spawned.
+- Performance (experimental, `NpcSim` in `SNMAS_Perf/Scripts/config.lua`, off by default): townspeople far from every player and out of sight walk their routes with the engine's movement update off. No measurable FPS gain in the test, so it stays off.
 - The README lists the known co-op problems in 0.1.4.
 - `docs/developer-notes.md` explains each problem the mods fix, with the fix to make in the game's own project.
 - Linux: `install.sh` and `uninstall.sh` at the top of the zip find the game through Steam, install the mods and the quest pak, keep your `mods.txt` lines, and print the launch option. `INSTALL.txt` is generated from the scripts.
