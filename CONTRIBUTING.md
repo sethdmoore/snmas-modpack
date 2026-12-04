@@ -52,6 +52,7 @@
 - `just test` runs the mock tests.
 - `just lint` checks the Lua syntax, the PowerShell scripts, the Linux scripts (`bash -n`) and whether `build.cmd` and `docs/INSTALL.txt` are current. `just all` runs lint, then test.
 - `just verify` checks every name in each `names.lua` against the installed game. After a game update, it prints close matches for each name that is missing. It needs `SNMAS_GAME_DIR` and repak.
+- `just after-update` runs verify, the native checks, lint and test after a game or UE4SS update, and writes one report. [docs/porting.md](docs/porting.md) says what to do with it. `just record-baseline` stores the new install's hashes.
 - `just install-dev` links the repo's mods and the quest pak into the game, for hot reload. It needs UE4SS already installed in the game, and the game closed. It never replaces a real file or folder.
 - `just uninstall-dev` removes those links and their lines in `mods.txt`. It removes only links that point into this repo. The game must be closed.
 - With `EnableAutoReloadingLuaMods = 1` in `UE4SS-settings.ini`, a mod reloads in game when its `Scripts` folder changes.

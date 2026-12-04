@@ -41,6 +41,19 @@ check-game:
 verify: check-game
     {{python}} -I tools/verify_names.py
 
+# Run every cheap breakage check after a game or UE4SS update and write ~/.cache/snmas-mods/results/after-update-<date>.md. Never edits the repo. Exits 1 when anything broke.
+after-update:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ ! -f tools/local.env ] || . tools/local.env
+    export SNMAS_GAME_DIR="${SNMAS_GAME_DIR:-}"
+    just check-game
+    exec {{python}} -I tools/after_update.py
+
+# Rewrite tools/game-baseline.json from the installed game. Run it once the mods work after an update.
+record-baseline: check-game
+    {{python}} -I tools/after_update.py --record
+
 # Build the quest limit pak from the player's own game pak. It holds patched game files, so it never ships.
 pak: check-game verify
     GAME_PAK="{{game_pak}}" DIST="{{justfile_directory()}}/dist/pak" mods/SNMAS_QuestTracker/pak/build.sh

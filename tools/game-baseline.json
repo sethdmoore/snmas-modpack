@@ -1,0 +1,8 @@
+{
+  "thunk_rva": "31bdd60",
+  "exe_sha256": "10b3d0e235c81afcf70defb8159768583216090db1ab093a18fe223a818ca06b",
+  "exe_size": 86612992,
+  "build_id": "22811219",
+  "ue4ss_dll_sha256": "3843d81a8280096b0de3c750eebf15507e374c250dc551cbf07e7be7acc1e2ba",
+  "ue4ss_version": "v4.0.0 30afe5ff"
+}
