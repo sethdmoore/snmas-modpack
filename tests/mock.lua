@@ -13,7 +13,7 @@ if true then
       if os.getenv("MOCK_MENUCAP") then cfg.MenuFrameCap = 60 end
       if MP_P2 or os.getenv("MOCK_MP") or os.getenv("MOCK_CLIENT") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_EXEMPT") or os.getenv("MOCK_HB") or os.getenv("MOCK_COOPSAFE") then cfg.CoopMaxRescanPerFrame = 100 end
       if os.getenv("MOCK_HB") then cfg.HealthBarTimer = true end
-      if os.getenv("MOCK_NPCSIM") then cfg.NpcSim = true end
+      if os.getenv("MOCK_NPCSIM") then cfg.NpcSim = true cfg.NpcNavWalk = true end
       if os.getenv("MOCK_HBHOOK") then cfg.HealthBarIdleSeconds = 0 cfg.HealthBarSnap = false end
       if os.getenv("MOCK_EXEMPT") then cfg.CoopRemoteExempt = { RPGCharacterMovementComponent = true } end
       if os.getenv("MOCK_NETRATE") then

@@ -11,7 +11,7 @@ if Config.FarWidgetTick then
     Config.LocalOnlyClasses[N.WidgetComponentClass.name] = true
 end
 
-local NpcSim
+local NpcSim, NavWalk
 local opt = {
     playerAddrs = {}, netCur = {}, netObjByAddr = {},
     on = false, owners = {}, ownerByAddr = {}, seen = {}, count = 0, cursor = 1, pawn = nil,
@@ -540,6 +540,7 @@ local function Step()
         -- Only the machine that decides the AI, and only when every other player's position is known.
         NpcSim.Step(px, py, pz, locs, not opt.client and (opt.players or 0) <= #locs + 1)
     end
+    if NavWalk then NavWalk.Step(not opt.client and (opt.players or 0) <= #locs + 1) end
     Lap("players")
 
     -- os.clock under Wine ticks in whole milliseconds, so the count limit is what actually bounds a step.
@@ -700,6 +701,7 @@ local function Step()
         log("cost per frame, average ms (worst ms) over %d frames: %s", n, table.concat(parts2, ", "))
         opt.cost = { frames = 0 }
         if NpcSim then log("%s", NpcSim.Report()) end
+        if NavWalk then log("%s", NavWalk.Report()) end
         if (opt.players or 0) > 1 or #(opt.otherLocs or {}) > 0 then
             local near = math.huge
             for _, l in ipairs(opt.otherLocs or {}) do
@@ -823,6 +825,7 @@ local function SetAll(on)
         SetMenu(false)
         opt.on = false
         if NpcSim then NpcSim.ReleaseAll() end
+        if NavWalk then NavWalk.Restore() end
         local q = { i = 1 }
         for _, rec in ipairs(opt.owners) do
             for _, e in ipairs(rec.items) do q[#q + 1] = e end
@@ -968,6 +971,19 @@ if Config.NpcSim then
         })
     else
         log("npc sim not loaded: %s", tostring(mod))
+    end
+end
+
+if Config.NpcNavWalk then
+    local ok, mod = pcall(dofile, ROOT .. "/Scripts/navwalk.lua")
+    if ok then
+        NavWalk = mod.New({
+            Config = Config, N = N, log = log, try = try, world = UEHelpers.GetWorld,
+            isPlayer = function(a) return opt.playerAddrs[a:GetAddress()] == true end,
+            pauseFile = Config.NpcNavWalkPauseFile and (ROOT .. "/" .. Config.NpcNavWalkPauseFile),
+        })
+    else
+        log("npc navwalk not loaded: %s", tostring(mod))
     end
 end
 

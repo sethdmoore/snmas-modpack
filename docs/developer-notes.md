@@ -313,6 +313,13 @@ Threading rules, said once:
   - Why freezing a standing NPC saves almost nothing: with zero velocity, `UCharacterMovementComponent::PhysWalking` skips the move, and `FindFloor` reuses the cached floor when the base is static and blocks the capsule (`Engine/Private/Components/CharacterMovementComponent.cpp`, 4.26). A standing NPC does no sweep.
   - So the cost is in walking NPCs, and most walkers are near the player or in view, where no trick can freeze them. A fix has to make their walk cheaper: fewer NPCs walking at once, or a tick interval for walkers out of view (section 1).
   - Not checked in game: following a replayed walker into view, a task starting while frozen, dialogue with a frozen NPC.
+- **Mod: NpcNavWalk in SNMAS_Perf. Tested, no FPS gain, off by default.**
+  - Idea: set `DefaultLandMovementMode` and `GroundMovementMode` of every NPC to `MOVE_NavWalking`. `PhysNavWalking` projects onto the navmesh with `FindNavFloor` and does no `FindFloor` sweep (`Engine/Private/Components/CharacterMovementComponent.cpp`, 4.26).
+  - Result (2026-12-03, busy spot facing the harbor town, 3 off and on pairs of 3 windows of 20 s): 135.1 FPS off vs 137.3 on. Run to run spread was 123 to 150. Indoors the pairs also showed no effect.
+  - Only 10 to 15 of the 349 NPC movement components are in `Walking` at a time. The rest are in `None`. Few NPCs can gain from a cheaper walk.
+  - With the mod on, 334 to 336 components held `NavWalking` as ground mode, but only 4 to 8 were in it. The game or the engine's off-navmesh fallback to `Walking` (`CharacterMovementComponent.cpp:5166`) puts some back. The cause was not isolated.
+  - `bSweepWhileNavWalking` defaults to true, so the move itself still sweeps. `SetNavWalkingPhysics(true)` makes the capsule ignore `WorldStatic` and `WorldDynamic`, so an NPC could clip geometry the navmesh does not cover.
+  - Not checked in game: stairs and ramps, obstacle avoidance, dialogue, combat.
 - **Smoke and mirrors approach:**
   - Three tiers by significance. Full: the real movement component. Reduced: the same component at a 0.066 s interval (longer intervals let NPCs fall through floors, section 1). Asleep: no movement tick, a cheap replay of the walk.
   - The replay is a point on a stored path at the right time of day. Nobody sees it, so it only has to be in the right place when someone looks.
@@ -320,7 +327,7 @@ Threading rules, said once:
 - **What 4.26 allows:**
   - The Significance Manager plugin ([4.26 API](https://docs.unrealengine.com/4.26/API/Plugins/SignificanceManager/USignificanceManager/index.html)) drives the tier. Component tick control is `SetComponentTickInterval` and `SetComponentTickEnabled`.
   - `NetworkSmoothingMode` on the movement component is documented in its header as the smoothing mode for simulated proxies (`Engine/Classes/GameFramework/CharacterMovementComponent.h`). It matters on a client, so set it to `Disabled` for NPCs that client cannot see.
-  - `MOVE_NavWalking` exists in 4.26. The component keeps the last location projected on the navmesh for it (same header). Whether it costs less than walking was not measured here.
+  - `MOVE_NavWalking` exists in 4.26. The component keeps the last location projected on the navmesh for it (same header). NpcNavWalk measured it, see above: no gain.
   - Tick interval by distance, as in section 1.
 - **In UE5:**
   - Mass Entity stores data in fragments, groups entities with the same fragments in archetypes, and runs stateless processors over them ([Mass Entity doc](https://dev.epicgames.com/documentation/en-us/unreal-engine/overview-of-mass-entity-in-unreal-engine)). It is documented as available in UE5, and I found no 4.26 page for it.

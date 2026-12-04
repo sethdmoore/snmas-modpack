@@ -328,4 +328,14 @@ return {
     -- While a file with this name exists in the mod folder the simulation is paused and every NPC is given back,
     -- for A/B measurements without a restart. false does not look for a file.
     NpcSimPauseFile = false,
+
+    -- Experimental, off by default and active only while F9 is on. Townspeople (never the player's pawn) get
+    -- MOVE_NavWalking as their land and ground mode, so they skip the per-step floor sweep. The mod does nothing on a
+    -- machine that does not decide the AI. NPCs are checked every NpcNavWalkScanSeconds, so new spawns are covered.
+    -- A file with the NpcNavWalkPauseFile name in the mod folder restores the original modes, for A/B runs.
+    -- NpcNavWalkProbe logs how many NPCs stand on the navmesh.
+    NpcNavWalk = false,
+    NpcNavWalkScanSeconds = 5,
+    NpcNavWalkPauseFile = false,
+    NpcNavWalkProbe = false,
 }

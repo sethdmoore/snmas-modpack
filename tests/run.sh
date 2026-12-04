@@ -128,8 +128,9 @@ check "$wx" $'real key right after the fake one adds none:\ttrue'
 
 
 nsim=$(cd "$TMP" && MOCK_NPCSIM=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
-if grep -q 'error:\|npc sim not loaded\|stack traceback' <<<"$nsim"; then echo "FAIL  errors with NpcSim on"; fail=1; else echo "ok    no errors with NpcSim on"; fi
+if grep -q 'error:\|npc sim not loaded\|npc navwalk not loaded\|stack traceback' <<<"$nsim"; then echo "FAIL  errors with NpcSim on"; fail=1; else echo "ok    no errors with NpcSim on"; fi
 if grep -qE '^    NpcSim = true' mods/SNMAS_Perf/Scripts/config.lua; then echo "FAIL  NpcSim must default to false"; fail=1; else echo "ok    NpcSim defaults to false"; fi
+if grep -qE '^    NpcNavWalk = true' mods/SNMAS_Perf/Scripts/config.lua; then echo "FAIL  NpcNavWalk must default to false"; fail=1; else echo "ok    NpcNavWalk defaults to false"; fi
 
 reload=$(cd "$TMP" && "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" reload 2>&1)
 check "$reload" $'after full restore throttled:\t0\turo left on:\t0'

@@ -146,6 +146,14 @@ return {
         kind = "engine", name = "PathPoints",
         how = "NavigationPath property, an array of vectors read in the order the NPC walks them",
     },
+    DefaultLandModeProperty = {
+        kind = "engine", name = "DefaultLandMovementMode",
+        how = "CharacterMovement property, NpcNavWalk sets it to NavWalking on NPCs",
+    },
+    GroundModeProperty = {
+        kind = "engine", name = "GroundMovementMode",
+        how = "CharacterMovement property, NpcNavWalk sets it to NavWalking on NPCs",
+    },
     FrameCapCVar = { kind = "cvar", name = "t.MaxFPS", how = "console command, set from FrameCap in config.lua" },
     _config = {
         ActorRules = "classkeys",
