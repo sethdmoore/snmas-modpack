@@ -89,6 +89,7 @@ Native:
 
 ## Hard rules
 
+- Anything that fires multiple times per second or per frame goes on the optimized native path, not Lua.
 - Send no real input to the game. No xdotool, ydotool or wtype. Use `tools/drive.sh`, which goes through SNMAS_TestDriver.
 - Never edit, copy over or delete a save file.
 - Start the game only with `tools/game.sh launch`, and run `tools/game.sh watch` in the background. Stop at the first crash and read the summary.
