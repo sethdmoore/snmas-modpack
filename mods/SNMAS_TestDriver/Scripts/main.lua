@@ -42,6 +42,15 @@ local function Resolve(spec)
         if type(v) == "userdata" and try(function() return v:IsValid() end) then return v end
         return nil
     end
+    -- Class^Prop=Value picks the live instance whose name or text property reads Value, such as StyledActionMapping_C^ActionName=LoadoutSlot2.
+    local c3, prop, val = spec:match("^([%w_]+)%^([%w_]+)=(.+)$")
+    if c3 then
+        for _, o in ipairs(try(FindAllOf, c3) or {}) do
+            local v = try(function() return o[prop]:ToString() end)
+            if v == val and try(function() return o:GetFullName():find("/Engine/Transient", 1, true) end) then return o end
+        end
+        return nil
+    end
     -- Class~text picks the live (transient) instance whose full name contains text.
     local c2, text = spec:match("^([%w_]+)~(.+)$")
     if c2 then
@@ -116,6 +125,16 @@ local function Call(words)
             if not t then return "bad argument " .. w .. ": " .. why end
             args[#args + 1] = t
             tables[#tables + 1] = { n = #args, t = t }
+        elseif w:sub(1, 6) == "chord:" then
+            -- chord:[Shift+|Ctrl+|Alt+]Key makes an FInputChord.
+            local rest, c = w:sub(7), { bShift = false, bCtrl = false, bAlt = false, bCmd = false }
+            for _ = 1, 3 do
+                local m, r = rest:match("^(%a+)%+(.+)$")
+                if m == "Shift" then c.bShift = true elseif m == "Ctrl" then c.bCtrl = true elseif m == "Alt" then c.bAlt = true else break end
+                rest = r
+            end
+            c.Key = { KeyName = FName(rest) }
+            args[#args + 1] = c
         elseif w:sub(1, 2) == "n:" then args[#args + 1] = FName(w:sub(3))
         else args[#args + 1] = tonumber(w) or w end
     end
@@ -152,8 +171,14 @@ end
 function handlers.key(_, w, state)
     local k, mode = w[1], w[2]
     if not (k and (mode == "down" or mode == "up" or mode == "tap")) then return "usage: key <KeyName> down|up|tap" end
+    local wasDown = fakeKeys[k]
     if mode == "up" then fakeKeys[k] = nil else fakeKeys[k] = true end
     PublishKeys()
+    -- The fake keys only reach mods that poll C.KeyDown. The game's own Escape handler is a Blueprint function, so a press calls it.
+    if k == "Escape" and mode ~= "up" and not wasDown then
+        local pc = PC()
+        if pc then pcall(function() pc["Escape Or Pause"](pc) end) end
+    end
     if mode == "tap" then state.release = k return { wait = math.ceil(Config.TapMs / Config.PollMs) } end
     return "ok"
 end
@@ -266,6 +291,21 @@ function handlers.sig(_, w)
         end
     end)
     return name .. "(" .. table.concat(parts, ", ") .. ")"
+end
+-- funcs <Class|Class#N|Class~text> [text]: lists the UFunction names of the object's class and its parents, optionally only those containing text.
+function handlers.funcs(_, w)
+    local obj = Resolve(w[1] or "")
+    if not obj then return "no such object" end
+    local q, out = (w[2] or ""):lower(), {}
+    local c = obj:GetClass()
+    while c and c:IsValid() do
+        try(function() c:ForEachFunction(function(f)
+            local n = f:GetFName():ToString()
+            if q == "" or n:lower():find(q, 1, true) then out[#out + 1] = n end
+        end) end)
+        c = try(function() return c:GetSuperStruct() end)
+    end
+    return #out > 0 and table.concat(out, " ") or "none"
 end
 -- press <object> [Delegate]: broadcasts a button's click delegate (default OnClicked), the same path a mouse click runs.
 function handlers.press(_, w)
