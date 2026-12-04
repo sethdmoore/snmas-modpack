@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.1.5-beta.2
+
+- The zip no longer includes the quest limit patch, so the game's own limit of 3 tracked quests applies. In co-op the patch may have caused quest markers to point at the wrong place. Uninstall the old version first, which removes the patch.
 - Co-op: NPCs and health bars now keep the game's own rates on both the host and the guest, after a guest saw health bars update up to 2 seconds late. Solo play is unchanged.
 
 ## 0.1.5-beta.1
