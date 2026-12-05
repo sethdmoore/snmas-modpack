@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.5-beta.3
+
 - Installers: a game folder given with `--game` (Linux) or `-GameFolder` (Windows) that is not the game now stops the install or uninstall with nothing changed. Before, the scripts quietly searched Steam and used the game they found there.
 - The zip puts the Linux scripts in a `linux/` folder, so the top level shows only `install.cmd` and `uninstall.cmd`. Linux: run `bash linux/install.sh`.
 - The zip is reproducible (fixed file times, sorted entries). The README says how to rebuild `main.dll` and compare its hash with the release.
