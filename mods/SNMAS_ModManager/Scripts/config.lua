@@ -7,6 +7,7 @@ return {
         { name = "SNMAS_QuestTracker", text = "Track more quests at once." },
         { name = "SNMAS_LoadoutScroll", text = "Scroll the mouse wheel to switch loadouts." },
         { name = "SNMAS_LoadoutWheel", text = "Hold G for a wheel of loadouts, and pick an icon for each." },
+        { name = "SNMAS_PetFix", text = "Co-op: unequipping a Whistle dismisses only your own pet." },
         { name = "SNMAS_SkipStartup", text = "Skips the news popup and its photosensitivity warning at startup." },
         { name = "SNMAS_Benchmark", text = "Repeatable camera flyover that measures frame rate." },
         -- A row with a file is listed only when mods.txt names the mod or the file exists, because a zip can ship without it.

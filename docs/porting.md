@@ -46,6 +46,7 @@ Triage, by the heading the report puts the failure under.
 | SNMAS_QuestTracker | track a fourth quest |
 | SNMAS_ModManager | its screen opens |
 | SNMAS_SkipStartup | the news popup closes by itself on the title screen |
+| SNMAS_PetFix | with two players, one unequips a Whistle and only that player's pet goes (log line "whistle ended") |
 | SNMAS_Benchmark | its settings page opens |
 | SNMAS_Native | `UE4SS.log` has `[SNMAS_Native] loaded` and no `not loading` or `off:` line |
 
@@ -78,7 +79,7 @@ To verify, fetch the UE5 source for the engine version of the target game (spars
 ### Per mod
 
 - [ ] SNMAS_Perf: `RegisterHook` paths for Blueprint functions, widget class names, `WidgetComponent` and `SkeletalMeshComponent` property names, the NPC route simulation (`npcsim.lua`) and its use of the character movement component. Not verified against UE5 source.
-- [ ] SNMAS_LoadoutWheel, SNMAS_LoadoutScroll, SNMAS_UIScale, SNMAS_QuestTracker, SNMAS_Benchmark, SNMAS_SkipStartup, SNMAS_ModManager: only game names and UMG/Slate calls. Run `just verify` and the live smoke test. UMG function names not verified against UE5 source.
+- [ ] SNMAS_LoadoutWheel, SNMAS_LoadoutScroll, SNMAS_UIScale, SNMAS_QuestTracker, SNMAS_Benchmark, SNMAS_SkipStartup, SNMAS_PetFix, SNMAS_ModManager: only game names and UMG/Slate calls. Run `just verify` and the live smoke test. UMG function names not verified against UE5 source.
 - [ ] SNMAS_QuestTracker pak delta: patches `.uexp` bytes at fixed offsets (`kind = "bytecode"`). The cooked asset format and Kismet bytecode differ between engine versions, so the offsets and `quest_delta.py` need a rewrite. `tools/uasset.py` reads file version 522 only (UE 4.26), not verified for UE5 formats.
 - [ ] `config/Engine.ini.override`: each key must exist in UE5. Not verified against UE5 source.
 

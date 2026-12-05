@@ -235,7 +235,7 @@ local function labelOf(row) return row.WidgetTree.RootWidget.children[1].text en
 local function rowFor(label, list) for _, r in ipairs(list or rows) do if labelOf(r) == label then return r end end end
 check(rowFor("Native") == nil, "Native has no row while mods.txt does not name it and its dll is missing")
 local pakRow = rowFor("Quest limit patch (more than 3 tracked quests)")
-check(pakRow and #rows == 9, "the quest limit pak has a row after the mods")
+check(pakRow and #rows == 10, "the quest limit pak has a row after the mods")
 local function boxOf(row) return row.SettingContent.content end
 local bench, perf
 for i, m in ipairs(cfg.Mods) do
@@ -339,7 +339,7 @@ put(tmp .. "/mods.txt", allOnTxt)
 press(currentModsButton().Button)
 local host4 = onScreen()
 local rows4 = pageRows(host4)
-check(host4 ~= nil and #rows4 == 10 and rowFor("Native", rows4) ~= nil, "Native has a row once mods.txt names it (" .. #rows4 .. " rows)")
+check(host4 ~= nil and #rows4 == 11 and rowFor("Native", rows4) ~= nil, "Native has a row once mods.txt names it (" .. #rows4 .. " rows)")
 local allOffBtn, back4
 for _, c in ipairs(host4.WidgetTree.RootWidget.children[1].children[1].children) do
     if c.__cls == "UI_Button_C" then
@@ -375,8 +375,8 @@ check(onScreen() == nil, "Back closes it")
 os.remove(PAKOFF)
 press(currentModsButton().Button)
 local host5 = onScreen()
-check(host5 ~= nil and #pageRows(host5) == 9 and rowFor("Quest limit patch (more than 3 tracked quests)", pageRows(host5)) == nil,
-    "without the pak there are 8 rows and no pak row")
+check(host5 ~= nil and #pageRows(host5) == 10 and rowFor("Quest limit patch (more than 3 tracked quests)", pageRows(host5)) == nil,
+    "without the pak there are 10 rows and no pak row")
 down.Escape = true tick() down.Escape = false tick()
 put(PAK, "pakbytes")
 put(tmp .. "/mods.txt", sample)

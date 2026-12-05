@@ -28,6 +28,7 @@ Mods. Each mod's `Scripts/` holds `main.lua` (code), `config.lua` (settings with
 - `mods/SNMAS_Perf/`: F9 performance switches. `main.lua` holds the shared table `P`, the load order, startup and the F9 key. Extra: `track` (tracking, restore, saved URO and off state), `players` (menu check, other players, mode), `netupdate`, `throttle` (pause flag, hitch count, throttle pass: the file the native port replaces), `step` (per frame orchestration and the 10 s report), `ghost`, `gpu` (GPU presets, class list, `SetAll`), `healthbar`, `npcsim` (NPC route simulation), `navwalk`.
 - `mods/SNMAS_ProfilerOverlay/`: on-screen frame and cost overlay. `main.lua` only.
 - `mods/SNMAS_QuestTracker/`: tracker scaling and more quests. `pak/` builds the 3-quest limit pak. `main.lua` holds the shared table `S` and the wiring. Extra: `tracker` (scale, quest log read), `layout` (scroll area, hint), `colors`, `fill` (extra entries, log watch), `zonemap`, `probe`, `scrollkeys` (keys, Input rows).
+- `mods/SNMAS_PetFix/`: co-op fix, unequipping a Whistle dismisses only the owner's pet. `main.lua` only.
 - `mods/SNMAS_SkipStartup/`: presses Continue on the news popup at startup. `main.lua` only.
 - `mods/SNMAS_TestDriver/`: dev only, runs `cmd.txt` input, never ships. Extra: `parse`, `levelwatch`, `loadtimer`.
 - `mods/SNMAS_UIScale/`: PageUp and PageDown scale the game UI. `main.lua` holds the shared state `S`, apply, keys and startup. Extra: `hud` (HUD anchor fix), `settingsrow` (the Options slider row).
@@ -47,6 +48,7 @@ Tests:
 - `tests/mock_npcsim.lua`: SNMAS_Perf NPC route simulation.
 - `tests/mock_profileroverlay.lua`: SNMAS_ProfilerOverlay.
 - `tests/mock_questtracker.lua`: SNMAS_QuestTracker.
+- `tests/mock_petfix.lua`: SNMAS_PetFix.
 - `tests/mock_skipstartup.lua`: SNMAS_SkipStartup.
 - `tests/mock_testdriver.lua`: SNMAS_TestDriver.
 - `tests/mock_uiscale.lua`: SNMAS_UIScale.

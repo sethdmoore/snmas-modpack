@@ -103,6 +103,35 @@ function C.FindComponent(actor, classPath)
     return comp and comp:IsValid() and comp or nil
 end
 
+-- Hooks a Blueprint function. UE4SS runs a Lua hook on a Blueprint function after the function has run, so the callback
+-- can change output parameters and the return value but cannot cancel the call. The class may not be loaded at game
+-- start, so a hook that cannot register yet is tried again after each map load. Returns true when it registered now.
+local blueprintHooks = {}
+function C.HookBlueprint(classPath, func, callback)
+    local entry = { classPath = classPath, func = func, callback = callback }
+    local function try_register()
+        if entry.done then return true end
+        local cls = C.LoadObject(classPath, nil, false, true)
+        if not cls then return false end
+        local ok, err = pcall(RegisterHook, classPath .. ":" .. func, callback)
+        if not ok then log("hook %s failed: %s", func, tostring(err)) return false end
+        entry.done = true
+        return true
+    end
+    if try_register() then return true end
+    blueprintHooks[#blueprintHooks + 1] = try_register
+    if #blueprintHooks == 1 then
+        RegisterLoadMapPostHook(function()
+            ExecuteInGameThread(function()
+                for i = #blueprintHooks, 1, -1 do
+                    if blueprintHooks[i]() then table.remove(blueprintHooks, i) end
+                end
+            end)
+        end)
+    end
+    return false
+end
+
 function C.IsGhost(pawn) return pawn ~= nil and C.ShortClass(pawn) == C.GhostClass end
 
 -- Calling into a UObject that was garbage collected crashes the game past pcall. Check before every call.

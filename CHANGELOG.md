@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New mod SNMAS_PetFix, on by default: in co-op, unequipping a Whistle now dismisses only the pet of the player who unequipped it. The game's own whistle code picked the first player on each machine, so one player's unequip (loadout change, drag and drop, equipping another item) dismissed every player's pet. Switch it off on the Mods page.
 - Benchmark: while the Video settings page is closed, the mod no longer checks the Benchmark buttons or looks up the player 20 times a second (about 27 ms of game thread per second). Opening the page is noticed within half a second. Nothing else changes.
 - Keys: with the native module loaded, the key polls of the mods (shared key binds, quest tracker scroll keys, loadout wheel and slot keys) are replaced by one native check per frame that calls a mod only when its key goes down or up. That saves about 40 ms per second of game thread time. Without the native module the mods poll as before. Gamepad keys are still polled.
 - New mod SNMAS_SkipStartup, on by default: it presses Continue on the news popup (which holds the photosensitivity warning) when the game starts, by pressing the popup's own Continue button. Switch it off on the Mods page, or set `NewsPopup = false` in its `config.user.lua`.
