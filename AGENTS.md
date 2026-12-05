@@ -74,6 +74,7 @@ Tools:
 - `tools/prof-analyze.py`: averages each label in a profiler results file.
 - `tools/scan_test.c`: runs `scan.h` against the game exe on Linux.
 - `tools/virustotal.sh`: prints a file's sha256 and its VirusTotal link. Sends nothing.
+- `tools/netcoop.sh`: two network co-op copies of the game (A hosts, B joins) with their own install copies and Proton prefixes. Setup takes a save snapshot and a Goldberg DLL, and refuses any path under the real game or compatdata folder.
 
 Native:
 
@@ -92,6 +93,7 @@ Native:
 
 ## Hard rules
 
+- Seth plays the character Treeman. Game agents never load the Treeman slot in the real install. Use the netcoop copies or another slot.
 - Anything that fires multiple times per second or per frame goes on the optimized native path, not Lua.
 - Send no real input to the game. No xdotool, ydotool or wtype. Use `tools/drive.sh`, which goes through SNMAS_TestDriver.
 - Never edit, copy over or delete a save file.
