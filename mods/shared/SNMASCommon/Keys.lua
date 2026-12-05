@@ -16,7 +16,6 @@ local REGISTRY, WARNED, NEXT_WARN = "SNMAS.keys.claims", "SNMAS.keys.warned", "S
 local FIRST_WARN_DELAY, WARN_GAP = 6, 4
 local claims, pending = {}, {}
 local lastIni, ticks, rowTries, readyAt = nil, 0, 0, nil
-local started = false
 
 local function norm(key) return (tostring(key):lower():gsub("[_ ]", "")) end
 
@@ -259,6 +258,12 @@ local function Fire(h)
     if not ok then log("error: %s", tostring(err)) end
 end
 
+-- Native or the poll reports the action's chords; a press fires it. External actions are read by their mod.
+local function Rebind(h)
+    if h.external then return end
+    C.KeyWatch.Bind("keys:" .. h.owner, h.live, function(down) if down then Fire(h) end end)
+end
+
 local function Has(h, chord)
     for _, c in ipairs(h.live) do if SameChord(c, chord) then return true end end
     return false
@@ -370,6 +375,7 @@ local function Refresh()
             local now = {}
             for _, c in ipairs(live) do now[#now + 1] = K.Format(c) end
             h.live = live
+            Rebind(h)
             if table.concat(was, ",") ~= table.concat(now, ",") then
                 log("%s is now %s", h.label, #now > 0 and table.concat(now, " and ") or "unbound")
             end
@@ -377,17 +383,12 @@ local function Refresh()
     end
 end
 
+local loop, loopMs, Schedule
+
 local function Poll()
-    ticks = ticks + 1
+    ticks = ticks + (loopMs or 100) // 100
     local _, pc = C.PlayerObjects()
-    for _, h in ipairs(claims) do
-        local down = false
-        if not h.external then
-            for _, c in ipairs(h.live) do if C.ChordDown(pc, c) then down = true end end
-        end
-        if down and not h.wasDown then Fire(h) end
-        h.wasDown = down
-    end
+    C.KeyWatch.Poll(pc, "keys")
     if ticks % 10 == 0 then
         local text = ReadIni() or ""
         if text ~= lastIni then
@@ -409,10 +410,18 @@ local function Poll()
     end
 end
 
-local function Start()
-    if started then return end
-    started = true
-    LoopInGameThreadWithDelay(100, function() local ok, err = pcall(Poll) if not ok then log("keys poll error: %s", tostring(err)) end end)
+-- The poll runs every 100 ms only while it has keys to read. With native watching them all, once a second does the
+-- Input.ini check, the warnings and the Input rows.
+function Schedule()
+    local ms = (C.KeyWatch.Native() and not C.KeyWatch.NeedsPoll("keys")) and 1000 or 100
+    if ms == loopMs then return end
+    if loop and type(CancelDelayedAction) == "function" then CancelDelayedAction(loop) end
+    ticks = ticks - ticks % 10
+    loopMs = ms
+    loop = LoopInGameThreadWithDelay(ms, function()
+        local ok, err = pcall(function() Poll() Schedule() end)
+        if not ok then log("keys poll error: %s", tostring(err)) end
+    end)
 end
 
 -- Claim --------------------------------------------------------------------------------------------------------------
@@ -490,6 +499,7 @@ function K.Claim(spec)
     if bind then
         Register(h.owner, h.action, chord)
         h.live = { chord }
+        Rebind(h)
         result.chord, result.status = K.Format(chord), "bound"
         if settings and not h.external then
             local ok, err = pcall(function() settings:AddActionMapping(Mapping(h.action, chord), true) end)
@@ -525,12 +535,16 @@ function K.Claim(spec)
             Warn(h, string.format("Warning: %s is unbound. %s %s", h.label, settings and "Bind it in" or "Set", where))
         end
     end
-    Start()
+    Schedule()
     return result
 end
 
 -- For tests: clears this Lua state's claims.
-function K.Reset() claims, pending, started, lastIni, ticks, rowTries, readyAt = {}, {}, false, nil, 0, 0, nil end
+function K.Reset()
+    claims, pending, lastIni, ticks, rowTries, readyAt = {}, {}, nil, 0, 0, nil
+    loop, loopMs = nil, nil
+    C.KeyWatch.Reset()
+end
 
 return K
 end

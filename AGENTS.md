@@ -31,7 +31,7 @@ Mods. Each mod's `Scripts/` holds `main.lua` (code), `config.lua` (settings with
 - `mods/SNMAS_SkipStartup/`: presses Continue on the news popup at startup. `main.lua` only.
 - `mods/SNMAS_TestDriver/`: dev only, runs `cmd.txt` input, never ships. Extra: `parse`, `levelwatch`, `loadtimer`.
 - `mods/SNMAS_UIScale/`: PageUp and PageDown scale the game UI. `main.lua` holds the shared state `S`, apply, keys and startup. Extra: `hud` (HUD anchor fix), `settingsrow` (the Options slider row).
-- `mods/shared/SNMASCommon/`: shared helpers. `SNMASCommon.lua`, `Keys.lua` (key binds), `RadioRow.lua` (settings rows), `Widgets.lua` (widget tree helpers, `OnLive` and `PressButton` for startup screens), `names.lua`.
+- `mods/shared/SNMASCommon/`: shared helpers. `SNMASCommon.lua`, `Keys.lua` (key binds), `KeyWatch.lua` (key state from native edges or a poll), `RadioRow.lua` (settings rows), `Widgets.lua` (widget tree helpers, `OnLive` and `PressButton` for startup screens), `names.lua`.
 
 Tests:
 
@@ -39,6 +39,7 @@ Tests:
 - `tests/mock.lua`: Perf and Diagnostics checks, switched by `MOCK_*` variables. The mock checks the menu and pawn every frame, `MOCK_SLOWCHECK` runs the once a second timing.
 - `tests/mock_benchmark.lua`: SNMAS_Benchmark.
 - `tests/mock_keybinds.lua`: the shared key bind helper.
+- `tests/mock_keywatch.lua`: the shared key watch (native edges, confirm, fallback poll).
 - `tests/mock_levelwatch.lua`: SNMAS_TestDriver level watch.
 - `tests/mock_loadoutscroll.lua`: SNMAS_LoadoutScroll.
 - `tests/mock_loadoutwheel.lua`: SNMAS_LoadoutWheel.

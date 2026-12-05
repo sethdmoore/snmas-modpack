@@ -412,22 +412,6 @@ local function ReadKeys()
     if keySource ~= "none" then keySource = "none" log("no readable action mapping list, keeping the default keys") end
 end
 
-local function AnyDown(pc, list)
-    for _, k in ipairs(list) do
-        if C.KeyDown(pc, k) then return true end
-    end
-    return false
-end
-
--- True when the chord is held: its key is down, and Shift, Ctrl and Alt match exactly, so a rebind to a plain key does
--- not also fire with a modifier held.
-local function ChordDown(pc, chord)
-    if not C.KeyDown(pc, chord.key) then return false end
-    local function mod(a, b) return C.KeyDown(pc, a) or C.KeyDown(pc, b) end
-    return mod("LeftShift", "RightShift") == chord.shift and mod("LeftControl", "RightControl") == chord.ctrl
-        and mod("LeftAlt", "RightAlt") == chord.alt
-end
-
 -- Wheel -----------------------------------------------------------------------------------------------------
 -- The wheel is built from plain widgets: one bordered picture per loadout on a circle. It does not use the game's
 -- WBP_HotSlots, which refills its slots from the item hotbar and recentres the mouse on its own.
@@ -1190,7 +1174,6 @@ end
 
 -- Switches to the loadout at the 0-based index. A slot with no loadout, or the loadout that is already active, does
 -- nothing. A menu that owns the cursor ignores the key, as for the wheel.
-local slotWasDown = {}
 local function SwitchToSlot(idx)
     local pc = UEHelpers.GetPlayerController()
     if try(function() return pc.bShowMouseCursor end) then return end
@@ -1227,14 +1210,23 @@ local function SwitchToSlot(idx)
     log("slot key: switch to loadout %d (%s): %s", idx, lo.names[idx + 1] or "?", ok and "ok" or tostring(err))
 end
 
-local function PollSlots(pc)
+local Schedule
+-- Native reports the presses, so the loop does not poll keys. While the wheel is open Poll reads wheelSub and
+-- pickerSub, which it needs for the release. Closed, an edge opens the wheel or switches the slot.
+local wheelSub, pickerSub
+local function BindKeys()
+    wheelSub = C.KeyWatch.Bind("wheel:wheel", keys.wheel, function(down)
+        if wheel.open then return end
+        local was = wheel.wheelWasDown
+        log("wheel key %s (open false)", down and "down" or "up")
+        wheel.wheelWasDown = down
+        if down and not was then OpenWheel() if wheel.open then Schedule(true) end end
+    end)
+    pickerSub = C.KeyWatch.Bind("wheel:picker", keys.picker, function(down) if not wheel.open then wheel.pickerWasDown = down end end)
     for i = 1, #Config.SlotKeys do
-        local down = false
-        for _, chord in ipairs(keys.slots[i] or {}) do
-            if ChordDown(pc, chord) then down = true break end
-        end
-        if down and not slotWasDown[i] then SwitchToSlot(i - 1) end
-        slotWasDown[i] = down
+        C.KeyWatch.Bind("wheel:slot" .. i, keys.slots[i] or {}, function(down)
+            if down and not wheel.open then SwitchToSlot(i - 1) end
+        end)
     end
 end
 
@@ -1245,6 +1237,7 @@ local function Poll()
     if not wheel.open and now - keysReadAt > Config.KeyRefreshSeconds then
         keysReadAt = now
         ReadKeys()
+        BindKeys()
         -- A count of 0 is skipped here, because the component reports it while the save loads.
         local comp = PlayerComponent()
         local n = comp and try(function() return comp[N.GetLoadoutCount.name](comp) end) or 0
@@ -1254,18 +1247,14 @@ local function Poll()
             if UpdateSlotLabels(lo) and RelabelInputRows then RelabelInputRows() end
         end
     end
-    local wheelDown = AnyDown(pc, keys.wheel)
-    local pickerDown = AnyDown(pc, keys.picker)
+    C.KeyWatch.Poll(pc, "wheel")
+    local wheelDown, pickerDown = wheelSub.down, pickerSub.down
     local wheelPressed = wheelDown and not wheel.wheelWasDown
     local pickerPressed = pickerDown and not wheel.pickerWasDown
     if wheelDown ~= wheel.wheelWasDown then log("wheel key %s (open %s)", wheelDown and "down" or "up", tostring(wheel.open)) end
     wheel.wheelWasDown, wheel.pickerWasDown = wheelDown, pickerDown
 
-    if not wheel.open then
-        if wheelPressed then OpenWheel() return end
-        PollSlots(pc)
-        return
-    end
+    if not wheel.open then return end
     if not Valid(wheel.widget) then wheel.open = false return end
 
     if picker.open then
@@ -1296,13 +1285,14 @@ local function Poll()
     if not wheelDown and not wheel.pinned then CloseWheel(true) end
 end
 
-local loopFast = false
-local loop = nil
-local function Schedule(fast)
-    if loop and fast == loopFast then return end
+local loop, loopMs = nil, nil
+function Schedule(fast)
+    local idle = (C.KeyWatch.Native() and not C.KeyWatch.NeedsPoll("wheel")) and 1000 or Config.PollMs
+    local ms = fast and Config.OpenPollMs or idle
+    if loop and ms == loopMs then return end
     if loop then CancelDelayedAction(loop) end
-    loopFast = fast
-    loop = LoopInGameThreadWithDelay(fast and Config.OpenPollMs or Config.PollMs, function()
+    loopMs = ms
+    loop = LoopInGameThreadWithDelay(ms, function()
         local ok, err = pcall(Poll)
         if not ok then log("error: %s", tostring(err)) end
         Schedule(wheel.open)
@@ -1658,6 +1648,7 @@ ExecuteInGameThread(function()
         if started then return end
         if not Valid(UEHelpers.GetPlayerController()) then return end
         started = true
+        BindKeys()
         Schedule(false)
         StartPanel()
         CancelDelayedAction(wait)

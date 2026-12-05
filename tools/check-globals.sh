@@ -9,7 +9,7 @@ allowed+='|StaticFindObject|StaticConstructObject|FindAllOf|FindFirstOf|FindObje
 allowed+='|ExecuteInGameThread|ExecuteInGameThreadWithDelay|ExecuteInGameThreadAfterFrames|ExecuteWithDelay|CancelDelayedAction'
 allowed+='|LoopInGameThreadWithDelay|LoopInGameThreadAfterFrames|NotifyOnNewObject|RegisterHook|RegisterKeyBind'
 allowed+='|RegisterLoadMapPreHook|RegisterLoadMapPostHook|IterateGameDirectories'
-allowed+='|SNMAS_Now|SNMAS_IsProfiling|SNMAS_SetProfiling|SNMAS_ProfilerStats|SNMAS_ReportLoop)$'
+allowed+='|SNMAS_Now|SNMAS_IsProfiling|SNMAS_SetProfiling|SNMAS_ProfilerStats|SNMAS_ReportLoop|SNMAS_KeyWatch|SNMAS_KeyUnwatch|SNMAS_KeyForce|SNMAS_ModName|SNMAS_OnKey)$'
 fail=0
 while IFS= read -r f; do
     case $(head -n 1 "$f") in *Generated*) continue ;; esac

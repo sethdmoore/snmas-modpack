@@ -77,7 +77,7 @@ end)
 
 -- The mouse wheel only reaches the tracker while the cursor is shown. These keys scroll it during play.
 -- They are actions on the game's Options > Input page, read by polling so a rebind applies without a restart.
-LoopInGameThreadWithDelay(Config.KeyPollMs, function() pcall(S.PollKeys) end)
+S.StartKeyLoop()
 local rowTries = 0
 local rowLoop
 rowLoop = LoopInGameThreadWithDelay(Config.InputRowRetryMs, function()

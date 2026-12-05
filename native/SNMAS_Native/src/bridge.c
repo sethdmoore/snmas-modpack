@@ -18,6 +18,7 @@ typedef int (*LuaFn)(const void *lua);
 
 typedef void (*OnLuaStartFn)(void *self, const CStringView *mod, void *lua, void *main_lua, void *async_lua, void *hook_lua);
 typedef void (*RegisterOnLuaStartFn)(void *self, OnLuaStartFn cb);
+typedef void (*RegisterOnLuaStopFn)(void *self, OnLuaStartFn cb);
 typedef void (*RegisterFunctionFn)(const void *lua, const MsString *name, const LuaFn *fn);
 typedef void (*ExecuteStringFn)(const void *lua, const StrView *code);
 typedef void (*SetNumberFn)(const void *lua, double v);
@@ -27,6 +28,8 @@ typedef unsigned char (*GetBoolFn)(const void *lua, int index);
 typedef double (*GetNumberFn)(const void *lua, int index);
 typedef StrView *(*GetStringFn)(const void *lua, StrView *ret, int index);
 
+static RegisterOnLuaStopFn g_register_stop_fn;
+static int g_register_stop;
 static RegisterFunctionFn g_register_function;
 static ExecuteStringFn g_execute_string;
 static SetNumberFn g_set_number;
@@ -36,6 +39,13 @@ static GetBoolFn g_get_bool;
 static GetNumberFn g_get_number;
 static GetStringFn g_get_string;
 static LARGE_INTEGER g_freq;
+
+// The Lua state of each mod, from on_lua_start until on_lua_stop. Key edges are delivered through these.
+#define MODS_MAX 32
+typedef struct { char name[64]; void *lua; } ModState;
+static ModState g_mods[MODS_MAX];
+static int g_mod_count;
+static SRWLOCK g_mods_lock = SRWLOCK_INIT;
 
 static const char kCallbacks[] = {
 #pragma clang diagnostic push
@@ -91,6 +101,76 @@ static int LuaReportLoop(const void *lua)
     return 0;
 }
 
+static void ArgString(const void *lua, char *out, size_t cap)
+{
+    StrView k = { 0 };
+    g_get_string(lua, &k, 1);
+    size_t n = k.data ? k.size : 0;
+    if (n >= cap) n = cap - 1;
+    if (n) memcpy(out, k.data, n);
+    out[n] = 0;
+}
+
+// SNMAS_KeyWatch(mod, key, flags) returns a handle, or 0 when native cannot watch that key.
+static int LuaKeyWatch(const void *lua)
+{
+    char mod[64], key[48];
+    ArgString(lua, mod, sizeof mod);
+    ArgString(lua, key, sizeof key);
+    int flags = (int)g_get_number(lua, 1);
+    g_set_number(lua, Keys_Watch(mod, key, flags));
+    return 1;
+}
+
+static int LuaKeyUnwatch(const void *lua)
+{
+    char mod[64];
+    ArgString(lua, mod, sizeof mod);
+    Keys_Unwatch(mod, (int)g_get_number(lua, 1));
+    return 0;
+}
+
+static int LuaKeyForce(const void *lua)
+{
+    char list[256];
+    ArgString(lua, list, sizeof list);
+    Keys_Force(list);
+    return 0;
+}
+
+int Bridge_Exec(const char *mod, const char *code)
+{
+    void *lua = NULL;
+    AcquireSRWLockShared(&g_mods_lock);
+    for (int i = 0; i < g_mod_count; i++) if (!strcmp(g_mods[i].name, mod)) lua = g_mods[i].lua;
+    ReleaseSRWLockShared(&g_mods_lock);
+    if (!lua) return 0;
+    StrView sv = { code, strlen(code) };
+    __try {
+        g_execute_string(lua, &sv);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(L"[SNMAS_Native] key callback failed in mod %hs, code %lx, its keys are dropped", mod, (unsigned long)GetExceptionCode());
+        return 0;
+    }
+    return 1;
+}
+
+static void ForgetMod(const char *name)
+{
+    AcquireSRWLockExclusive(&g_mods_lock);
+    for (int i = 0; i < g_mod_count; i++) if (!strcmp(g_mods[i].name, name)) { g_mods[i] = g_mods[--g_mod_count]; break; }
+    ReleaseSRWLockExclusive(&g_mods_lock);
+    Keys_DropMod(name);
+}
+
+static void OnLuaStop(void *self, const CStringView *mod, void *lua, void *main_lua, void *async_lua, void *hook_lua)
+{
+    (void)self; (void)lua; (void)main_lua; (void)async_lua; (void)hook_lua;
+    char name[64] = "";
+    if (mod && mod->data) WideCharToMultiByte(CP_UTF8, 0, mod->data, (int)mod->size, name, sizeof name - 1, NULL, NULL);
+    ForgetMod(name);
+}
+
 // A name over 15 characters points at the literal, which register_function reads and never frees or writes.
 static void Register(const void *lua, const char *name, LuaFn fn)
 {
@@ -122,6 +202,15 @@ static void OnLuaStart(void *self, const CStringView *mod, void *lua, void *main
     char name[256] = "", quoted[1100], head[1200];
     if (mod && mod->data) WideCharToMultiByte(CP_UTF8, 0, mod->data, (int)mod->size, name, sizeof name - 1, NULL, NULL);
     Quote(quoted, sizeof quoted, name);
+    if (g_register_stop && name[0]) {
+        ForgetMod(name);
+        AcquireSRWLockExclusive(&g_mods_lock);
+        if (g_mod_count < MODS_MAX) {
+            snprintf(g_mods[g_mod_count].name, sizeof g_mods[0].name, "%s", name);
+            g_mods[g_mod_count++].lua = lua;
+        }
+        ReleaseSRWLockExclusive(&g_mods_lock);
+    }
     char code[sizeof head + sizeof kCallbacks];
     int n = snprintf(head, sizeof head, "local SNMAS_MOD = \"%s\"\n", quoted);
     memcpy(code, head, (size_t)n);
@@ -133,6 +222,12 @@ static void OnLuaStart(void *self, const CStringView *mod, void *lua, void *main
         Register(lua, "SNMAS_SetProfiling", LuaSetProfiling);
         Register(lua, "SNMAS_ProfilerStats", LuaProfilerStats);
         Register(lua, "SNMAS_ReportLoop", LuaReportLoop);
+        // Key watching needs the stop event, or a reloaded mod would leave a dead state to call.
+        if (g_register_stop) {
+            Register(lua, "SNMAS_KeyWatch", LuaKeyWatch);
+            Register(lua, "SNMAS_KeyUnwatch", LuaKeyUnwatch);
+            Register(lua, "SNMAS_KeyForce", LuaKeyForce);
+        }
         g_execute_string(lua, &sv);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Log(L"[SNMAS_Native] lua bridge failed for mod %hs, code %lx", name, (unsigned long)GetExceptionCode());
@@ -158,6 +253,9 @@ int Bridge_Install(HMODULE ue4ss, void *mod_object)
         !g_get_number || !g_get_string)
         return 0;
     QueryPerformanceFrequency(&g_freq);
+    g_register_stop_fn = (RegisterOnLuaStopFn)GetProcAddress(ue4ss,
+        "?register_on_lua_stop@CppUserModBase@RC@@IEAAXP6AXPEAV12@UCStringView@2@AEAVLua@LuaMadeSimple@2@22PEAV452@@Z@Z");
+    if (g_register_stop_fn) { g_register_stop = 1; g_register_stop_fn(mod_object, OnLuaStop); }
     reg(mod_object, OnLuaStart);
     return 1;
 }

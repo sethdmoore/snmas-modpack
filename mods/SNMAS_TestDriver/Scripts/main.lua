@@ -18,7 +18,11 @@ local CMD_FILE, RESULT_FILE = ROOT .. "/cmd.txt", ROOT .. "/result.txt"
 local LAST_ID = "SNMAS.test.lastId"
 
 local fakeKeys = {}
-local function PublishKeys() SaveShared(KEYS_VAR, P.EncodeKeys(fakeKeys)) end
+-- SNMAS_Native reads keys itself, so it needs the fake keys too.
+local function PublishKeys()
+    SaveShared(KEYS_VAR, P.EncodeKeys(fakeKeys))
+    if SNMAS_KeyForce then pcall(SNMAS_KeyForce, P.EncodeKeys(fakeKeys)) end
+end
 
 local function PC()
     local pc = UEHelpers.GetPlayerController()

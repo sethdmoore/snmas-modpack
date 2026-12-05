@@ -28,3 +28,16 @@ void Loop_LogTop(int max);
 
 // Registers the SNMAS_* Lua functions and the callback timer in every Lua mod. Returns 0 when UE4SS lacks an export.
 int Bridge_Install(HMODULE ue4ss, void *mod_object);
+
+// Key watching, see keys.c. Keys_Watch returns a handle, or 0 when the key is unsupported or the table is full.
+// flags: 1 shift, 2 ctrl, 4 alt must be held and no other modifier, 8 ignores the modifiers.
+int Keys_VirtualKey(const char *name);
+int Keys_Watch(const char *mod, const char *key, int flags);
+void Keys_Unwatch(const char *mod, int handle);
+void Keys_DropMod(const char *mod);
+void Keys_Force(const char *list);
+// Called once per frame on the game thread.
+void Keys_Frame(void);
+
+// Runs Lua code in the state of the named mod. Returns 0 when the mod has no state or the call raised.
+int Bridge_Exec(const char *mod, const char *code);

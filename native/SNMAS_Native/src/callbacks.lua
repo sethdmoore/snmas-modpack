@@ -3,6 +3,8 @@
 -- Each callback is wrapped to add its time and calls to a counter keyed by mod name and the line it starts on.
 -- Once a second the counters go to SNMAS_ReportLoop, but only while SNMAS_IsProfiling() is true.
 local MOD = SNMAS_MOD
+-- KeyWatch.lua names its mod to the native key functions with this.
+rawset(_G, "SNMAS_ModName", MOD)
 if rawget(_G, "SNMAS_CallbacksWrapped") then return end
 _G.SNMAS_CallbacksWrapped = true
 

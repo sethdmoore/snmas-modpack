@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Benchmark: while the Video settings page is closed, the mod no longer checks the Benchmark buttons or looks up the player 20 times a second (about 27 ms of game thread per second). Opening the page is noticed within half a second. Nothing else changes.
+- Keys: with the native module loaded, the key polls of the mods (shared key binds, quest tracker scroll keys, loadout wheel and slot keys) are replaced by one native check per frame that calls a mod only when its key goes down or up. That saves about 40 ms per second of game thread time. Without the native module the mods poll as before. Gamepad keys are still polled.
 - New mod SNMAS_SkipStartup, on by default: it presses Continue on the news popup (which holds the photosensitivity warning) when the game starts, by pressing the popup's own Continue button. Switch it off on the Mods page, or set `NewsPopup = false` in its `config.user.lua`.
 - UI scale: now uses the shared SNMASCommon library like the other mods, so it needs the `shared` folder next to it (the zip includes it). It also reads `config.user.lua`.
 - The zip carries the quest limit patch again. The installers install every part, with the patch switched off (`SNMAS_QuestLimit_P.pak.off`), and ask no question about it. `docs/INSTALL.txt` says what it changes and what to watch for. This replaces the 0.1.5-beta.2 note that the zip leaves it out.

@@ -49,6 +49,7 @@ void Log(const wchar_t *fmt, ...)
 static void OnUpdate(void *self)
 {
     (void)self;
+    Keys_Frame();
     if (g_done) { Prof_Frame(); return; }
     if (++g_tries > 600) return;
     g_done = Prof_Install(g_ue4ss, g_self);

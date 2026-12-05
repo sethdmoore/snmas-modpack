@@ -38,7 +38,15 @@ return function(S)
         for action, list in pairs(found) do scrollKeys[action] = list end
     end
 
-    local wasDown = {}
+    local function BindScroll()
+        for _, a in ipairs(scrollActions) do
+            C.KeyWatch.Bind("scroll:" .. a.action, scrollKeys[a.action], function(down)
+                if down then pcall(ScrollTrackers, a.dir) end
+            end)
+        end
+    end
+    BindScroll()
+
     function S.PollKeys()
         local pc = UEHelpers.GetPlayerController()
         if not valid(pc) then return end
@@ -46,15 +54,19 @@ return function(S)
         if now - keysReadAt > Config.KeyRefreshSeconds then
             keysReadAt = now
             ReadKeys()
+            BindScroll()
         end
-        for _, a in ipairs(scrollActions) do
-            local down = false
-            for _, chord in ipairs(scrollKeys[a.action]) do
-                if C.ChordDown(pc, chord) then down = true break end
-            end
-            if down and not wasDown[a.action] then pcall(ScrollTrackers, a.dir) end
-            wasDown[a.action] = down
-        end
+        C.KeyWatch.Poll(pc, "scroll")
+    end
+
+    -- Native reports the presses, so the loop only refreshes the bindings unless a key has to be polled.
+    local loop, loopMs
+    function S.StartKeyLoop()
+        local ms = (C.KeyWatch.Native() and not C.KeyWatch.NeedsPoll("scroll")) and Config.KeyRefreshSeconds * 1000 or Config.KeyPollMs
+        if ms == loopMs then return end
+        if loop then CancelDelayedAction(loop) end
+        loopMs = ms
+        loop = LoopInGameThreadWithDelay(ms, function() pcall(S.PollKeys) S.StartKeyLoop() end)
     end
 
     -- Returns true once the rows are on a live Input page. The settings UI may not exist yet at startup.
