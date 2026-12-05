@@ -49,8 +49,12 @@ find_game() {
     return 1
 }
 
-# Uses GAME if set, then Steam, then asks. Stops when nothing matches.
+# Uses GAME if set (and stops if it is wrong), else Steam, then asks. Stops when nothing matches.
 locate_game() {
+    # A folder given with --game is never replaced by a guess.
+    if [ -n "${GAME:-}" ] && ! is_game_dir "$GAME"; then
+        die "The --game folder does not contain the game (SNM2020/Binaries/Win64/SNMAS-Win64-Shipping.exe). Nothing was changed."
+    fi
     if ! is_game_dir "${GAME:-}"; then
         GAME=""
         find_game || true

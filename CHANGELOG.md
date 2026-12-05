@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Installers: a game folder given with `--game` (Linux) or `-GameFolder` (Windows) that is not the game now stops the install or uninstall with nothing changed. Before, the scripts quietly searched Steam and used the game they found there.
 - The zip puts the Linux scripts in a `linux/` folder, so the top level shows only `install.cmd` and `uninstall.cmd`. Linux: run `bash linux/install.sh`.
 - The zip is reproducible (fixed file times, sorted entries). The README says how to rebuild `main.dll` and compare its hash with the release.
 - New mod SNMAS_PetFix, on by default: in co-op, unequipping a Whistle now dismisses only the pet of the player who unequipped it. The game's own whistle code picked the first player on each machine, so one player's unequip (loadout change, drag and drop, equipping another item) dismissed every player's pet. Switch it off on the Mods page.

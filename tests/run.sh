@@ -177,6 +177,7 @@ other "SNMAS_Perf NPC route simulation mock" tests/mock_npcsim.lua
 other "SNMAS_Native callback timing mock" tests/mock_callbacks.lua
 other "SNMASCommon key watch mock" tests/mock_keywatch.lua
 
+bash "$REPO/tests/game_arg.sh" || fail=1
 bash "$REPO/tests/size.sh" || fail=1
 
 exit $fail

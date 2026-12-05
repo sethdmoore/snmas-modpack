@@ -53,6 +53,7 @@ Tests:
 - `tests/mock_testdriver.lua`: SNMAS_TestDriver.
 - `tests/mock_uiscale.lua`: SNMAS_UIScale.
 - `tests/mock_widgets.lua`: the shared widget helpers and basics.
+- `tests/game_arg.sh`: a wrong `--game` stops the Linux scripts. Runs them only with a scratch HOME, `--steam` and `--game`.
 - `tests/size.sh`: fails when a hand-written source file is over 600 lines.
 - `tests/size-allow.txt`: files allowed over 600 lines, each with its maximum count.
 

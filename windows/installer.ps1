@@ -105,6 +105,11 @@ function Test-GameFolder([string]$folder) {
     return (Test-Path -LiteralPath (Join-Folder $folder "SNM2020" "Binaries" "Win64" "SNMAS-Win64-Shipping.exe"))
 }
 
+# A folder given with -GameFolder is never replaced by a guess.
+if ($GameFolder -and -not (Test-GameFolder $GameFolder)) {
+    Stop-Install "The -GameFolder folder does not contain the game (SNM2020\Binaries\Win64\SNMAS-Win64-Shipping.exe). Nothing was changed."
+}
+
 # Steam writes its own folder into the Windows registry. Reading it changes nothing.
 if (-not $SteamPath) {
     try {
