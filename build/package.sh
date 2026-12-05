@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds dist/snmas-mods-<version>.zip: install.cmd, uninstall.cmd, install.sh and uninstall.sh at the top, everything else (with the scripts they run) in snmas-mods/
+# Builds dist/snmas-mods-<version>.zip: install.cmd and uninstall.cmd at the top, install.sh and uninstall.sh in linux/, everything else (with the scripts they run) in snmas-mods/
 #   --ue4ss <UE4SS_v4.0.0.zip>   bundles the official UE4SS zip unmodified. Its sha256 must match UE4SS_SHA256.
 #   --quest-pak <pak>            bundles a delta that rebuilds the quest limit pak from the player's own game pak.
 #                                No game bytes ship. Needs SNMAS_GAME_DIR, and REPAK if repak is not on PATH.
@@ -41,7 +41,8 @@ mkdir -p "$WIN64/ue4ss/Mods"
 
 cp "$REPO/windows/install.cmd" "$REPO/windows/uninstall.cmd" "$STAGE/"
 cp "$REPO/windows/installer.ps1" "$REPO/windows/uninstaller.ps1" "$PAYLOAD/"
-cp "$REPO/linux/install.sh" "$REPO/linux/uninstall.sh" "$STAGE/"
+mkdir -p "$STAGE/linux"
+cp "$REPO/linux/install.sh" "$REPO/linux/uninstall.sh" "$STAGE/linux/"
 cp "$REPO/linux/common.sh" "$PAYLOAD/"
 cp -r "$REPO/mods/shared" "$WIN64/ue4ss/Mods/"
 LINES=""
@@ -134,5 +135,16 @@ PY
 mkdir -p "$REPO/dist"
 OUT=$REPO/dist/snmas-mods-$VERSION$SUFFIX.zip
 rm -f "$OUT"
-(cd "$STAGE" && zip -qr "$OUT" .)
+# Same inputs, same zip bytes: fixed file times, sorted entries, no extra file attributes.
+# The times come from the last commit. Without git history they fall back to 2020-01-01.
+EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$REPO" log -1 --format=%ct 2>/dev/null || echo 1577836800)}
+STAMP=$(date -u -d "@$EPOCH" +%Y%m%d%H%M.%S)
+find "$STAGE" -exec touch -h -t "$STAMP" {} +
+find "$STAGE" -type d -exec chmod 755 {} +
+find "$STAGE" -type f ! -name '*.sh' ! -name '*.py' -exec chmod 644 {} +
+find "$STAGE" -type f \( -name '*.sh' -o -name '*.py' \) -exec chmod 755 {} +
+(cd "$STAGE" && find . -mindepth 1 | LC_ALL=C sort | sed 's|^\./||' | zip -qX -@ "$OUT")
+DLL_SHA=""
+[ ! -f "$WIN64/ue4ss/Mods/SNMAS_Native/dlls/main.dll" ] || DLL_SHA=$(cd "$WIN64/ue4ss/Mods/SNMAS_Native/dlls" && sha256sum main.dll)
+{ (cd "$REPO/dist" && sha256sum "$(basename "$OUT")"); [ -z "$DLL_SHA" ] || echo "$DLL_SHA"; } > "$REPO/dist/SHA256SUMS"
 echo "$OUT"

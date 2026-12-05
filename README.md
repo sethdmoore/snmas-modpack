@@ -1,6 +1,6 @@
 # snmas-modpack
 
-UE4SS Lua mods for [Swords 'n Magic and Stuff](https://store.steampowered.com/app/810040/Swords_n_Magic_and_Stuff/) (Unreal Engine 4.26).
+Mods for [Swords 'n Magic and Stuff](https://store.steampowered.com/app/810040/Swords_n_Magic_and_Stuff/) (Unreal Engine 4.26). They are UE4SS Lua scripts plus one native Windows DLL, `SNMAS_Native`, written in C. All of it is readable source in this repo.
 
 ## Mods
 
@@ -66,13 +66,25 @@ Helpers the mods share.
 
 ## Is this safe?
 
-- The mods are plain-text Lua scripts. Every line is readable in `mods/`.
-- The zip holds two programs. One is UE4SS v4.0.0, the mod loader, unmodified from its [official release](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0). The installer refuses a copy whose sha256 differs. The other is `SNMAS_Native/dlls/main.dll`, built from the C sources in `native/` (`just native-verify` checks the build is reproducible).
+- The mods are plain-text Lua scripts. Every line is readable in `mods/`. The one native part, `SNMAS_Native`, is a DLL built from the C sources in `native/`.
+- The zip holds two programs. One is UE4SS v4.0.0, the mod loader, unmodified from its [official release](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0). The installer refuses a copy whose sha256 differs. The other is `SNMAS_Native/dlls/main.dll`, built from the C sources in `native/`. You can rebuild it and compare, see "Reproducible builds".
 - The installers are readable scripts, `windows/installer.ps1` and `linux/install.sh`. They download nothing. They change only the game folder, plus (on Windows) the game's settings file if you say yes to the optional step.
 - "Windows protected your PC" (SmartScreen) appears for any program that Microsoft has not seen often. These scripts are not signed with a paid certificate, so Windows warns. It does not mean the files were scanned and found harmful.
 - To check the files yourself, compare the zip's sha256 with `SHA256SUMS` (below). Paste the sha256 into the search box on [VirusTotal](https://www.virustotal.com/gui/home/search) to read its report. `tools/virustotal.sh <file>` prints the hash and the report link.
 - Each release has `SHA256SUMS` and its signature `SHA256SUMS.asc`, made with the same key that signs the commits here, which GitHub marks Verified. The public key is at https://github.com/sethdmoore.gpg.
 - To check a download on Windows, run `Get-FileHash .\snmas-mods-<version>-with-ue4ss.zip` in PowerShell. On Linux, run `sha256sum snmas-mods-<version>-with-ue4ss.zip`. Compare the hash with `SHA256SUMS`.
+
+## Reproducible builds
+
+- `SNMAS_Native/dlls/main.dll` is reproducible. The same source and Zig 0.17.1 give the same bytes at any checkout path. `just native-verify` builds at two paths and fails unless the sha256 hashes match.
+- The zip packaging is deterministic. File times come from the release commit, entries are sorted, and no extra file attributes are stored, so `build/package.sh` gives the same bytes from the same inputs.
+- Not covered: the zip bundles the official UE4SS zip as is, and the quest limit patch delta needs the game's own pak. A rebuild without the game cannot recreate that delta, so compare the DLL, not the whole zip.
+- To check a release:
+  1. Install [Zig](https://ziglang.org/download/) 0.17.1, plus Python 3. The build refuses any other Zig version.
+  2. Check out the release tag, for example `git checkout <tag>`.
+  3. Run `native/build.sh`. It writes `native/SNMAS_Native/dlls/main.dll` and prints its sha256.
+  4. Extract the release zip and run `sha256sum snmas-mods/Win64/ue4ss/Mods/SNMAS_Native/dlls/main.dll`.
+  5. Both hashes must match. The release `SHA256SUMS` lists the same `main.dll` hash.
 
 ## Install on Windows
 
@@ -84,10 +96,11 @@ Helpers the mods share.
 
 ## Install on Linux
 
-- Use the same zip as on Windows. Extract it, close the game, and run `bash install.sh` in the extracted folder.
+- The game is a Windows program that Linux players run with Proton. UE4SS and `main.dll` load inside that Windows process, so one DLL serves both systems and there is no Linux build.
+- Use the same zip as on Windows. Extract it, close the game, and run `bash linux/install.sh` in the extracted folder.
 - It finds the game through Steam's library folders, copies the mods, keeps the lines you set in `mods.txt`, and builds the quest limit pak from your own game files, switched off.
 - It never edits Steam's files. It prints the launch option for you to set in the game's Properties: `WINEDLLOVERRIDES="dwmapi=n,b" %command%`
-- If `install.sh` does not work, follow `INSTALL.txt` (it ships in the zip) by hand.
+- If `linux/install.sh` does not work, follow `INSTALL.txt` (it ships in the zip) by hand.
 
 ## Turn a mod off
 
@@ -98,7 +111,7 @@ Helpers the mods share.
 ## Uninstall
 
 - Windows: close the game, then double-click `uninstall.cmd`. It undoes only what the install changed.
-- Linux: close the game, then run `bash uninstall.sh`. If it does not work, see "Uninstall by hand" in `INSTALL.txt`.
+- Linux: close the game, then run `bash linux/uninstall.sh`. If it does not work, see "Uninstall by hand" in `INSTALL.txt`.
 
 ## Co-op
 

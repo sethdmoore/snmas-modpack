@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # uninstall.sh: undoes what install.sh did for the SNMAS mods.
 #
-# How to run: bash uninstall.sh, in the folder you extracted the zip to.
+# How to run: bash linux/uninstall.sh, from the folder you extracted the zip to.
 #
 # It reads the record install.sh left in the game folder and undoes each change in it: removes the files
 # it added, puts back the files it replaced, and removes its lines from mods.txt. Then it deletes the
@@ -13,6 +13,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
+PAYLOAD=$(dirname "$HERE")/snmas-mods
 GAME=""
 STEAM_PATH=""
 ASSUME_YES=0
@@ -27,9 +28,9 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-[ -f "$HERE/snmas-mods/common.sh" ] || { echo "The folder 'snmas-mods' is missing next to uninstall.sh. Extract the whole zip, then run uninstall.sh again." >&2; exit 1; }
+[ -f "$PAYLOAD/common.sh" ] || { echo "The folder 'snmas-mods' is missing next to the 'linux' folder. Extract the whole zip, then run linux/uninstall.sh again." >&2; exit 1; }
 # shellcheck source=common.sh
-. "$HERE/snmas-mods/common.sh"
+. "$PAYLOAD/common.sh"
 
 say "Swords 'n Magic and Stuff mods uninstaller"
 say "==========================================="

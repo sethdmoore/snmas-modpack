@@ -42,6 +42,7 @@ The folder map is in [AGENTS.md](AGENTS.md#where-things-are).
   - `UE4SS_ZIP` bundles the UE4SS zip.
   - It bundles the quest delta, which the installers offer as an opt-in. `QUEST_PAK=0` leaves it out.
   - `MODS=SNMAS_Perf,SNMAS_LoadoutScroll` ships only the mods listed.
+  - The zip is reproducible: file times come from the last commit (or `SOURCE_DATE_EPOCH`), entries are sorted. It also writes `dist/SHA256SUMS` with the zip hash and the `main.dll` hash, for the release `SHA256SUMS`.
 - `just pak` builds the quest limit pak from your own game files. It runs verify first. It stays on your machine.
 - `just native` builds `native/SNMAS_Native/dlls/main.dll` with the pinned zig, and writes `SHA256SUMS` next to it.
 - `just native-test` runs the zig tests for the memory reader, the byte scan and the config parser. Set `SNMAS_EXE` and `SNMAS_THUNK_RVA` to scan the game exe too.

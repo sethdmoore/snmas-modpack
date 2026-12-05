@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # install.sh: installs the SNMAS mods for Swords 'n Magic and Stuff on Linux (Steam with Proton).
 #
-# How to run: bash install.sh, in the folder you extracted the zip to. How to undo: bash uninstall.sh.
+# How to run: bash linux/install.sh, from the folder you extracted the zip to. How to undo: bash linux/uninstall.sh.
 #
 # The lines that start with "#@" are the manual steps. "just install-txt" copies them into docs/INSTALL.txt.
 # "#@ " starts a numbered step and "#@+ " continues it. Edit a step here and its code together.
@@ -17,7 +17,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-PAYLOAD=$HERE/snmas-mods
+PAYLOAD=$(dirname "$HERE")/snmas-mods
 GAME=""
 STEAM_PATH=""
 ASSUME_YES=0
@@ -36,10 +36,10 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-[ -f "$PAYLOAD/common.sh" ] || { echo "The folder 'snmas-mods' is missing next to install.sh. Extract the whole zip, then run install.sh again." >&2; exit 1; }
+[ -f "$PAYLOAD/common.sh" ] || { echo "The folder 'snmas-mods' is missing next to the 'linux' folder. Extract the whole zip, then run linux/install.sh again." >&2; exit 1; }
 # shellcheck source=common.sh
 . "$PAYLOAD/common.sh"
-[ -d "$PAYLOAD/Win64" ] || die "The folder 'snmas-mods/Win64' is missing. Extract the whole zip, then run install.sh again."
+[ -d "$PAYLOAD/Win64" ] || die "The folder 'snmas-mods/Win64' is missing. Extract the whole zip, then run linux/install.sh again."
 
 say "Swords 'n Magic and Stuff mods installer"
 say "========================================="
@@ -72,7 +72,7 @@ say
 say "Step 3: checking for an earlier install."
 # Installing twice would mix two records, so the first install has to be undone first.
 for record in "$BACKUP_ROOT"/*/install-record.txt; do
-    if [ -f "$record" ]; then die "The mods are already installed. Run uninstall.sh first, then run install.sh again. Nothing was changed."; fi
+    if [ -f "$record" ]; then die "The mods are already installed. Run linux/uninstall.sh first, then run linux/install.sh again. Nothing was changed."; fi
 done
 say "  No earlier install."
 
@@ -82,13 +82,13 @@ UE4SS_ZIP=$PAYLOAD/UE4SS_v4.0.0.zip
 ue4ss_installed=0
 [ -f "$WIN64/dwmapi.dll" ] && [ -f "$WIN64/ue4ss/UE4SS.dll" ] && ue4ss_installed=1
 # UE4SS 3.x kept UE4SS.dll directly in Win64. Two copies of UE4SS would both load and conflict.
-[ ! -f "$WIN64/UE4SS.dll" ] || die "An older UE4SS (version 3) is installed in $WIN64. Remove it first, then run install.sh again. Nothing was changed."
+[ ! -f "$WIN64/UE4SS.dll" ] || die "An older UE4SS (version 3) is installed in $WIN64. Remove it first, then run linux/install.sh again. Nothing was changed."
 if [ "$ue4ss_installed" = 1 ]; then
     say "  UE4SS is already installed. Keeping your copy and its settings."
 elif [ -f "$UE4SS_ZIP" ]; then
     actual=$(sha256sum "$UE4SS_ZIP" | cut -d' ' -f1)
     [ "$actual" = "$UE4SS_SHA256" ] || die "UE4SS_v4.0.0.zip does not match the official release (sha256 $actual, expected $UE4SS_SHA256). The download may be damaged or changed. Nothing was changed."
-    command -v unzip >/dev/null || die "unzip is not installed, and it unpacks UE4SS. Install it with your package manager, then run install.sh again. Nothing was changed."
+    command -v unzip >/dev/null || die "unzip is not installed, and it unpacks UE4SS. Install it with your package manager, then run linux/install.sh again. Nothing was changed."
     say "  UE4SS is not installed yet. Installing the official UE4SS v4.0.0 that came in this zip (sha256 checked)."
 else
     die "UE4SS is not installed, and this zip does not include it. Get UE4SS v4.0.0 from https://github.com/UE4SS-RE/RE-UE4SS/releases first. Nothing was changed."
@@ -99,7 +99,7 @@ say "Step 5: checking that the game folders can be written."
 for folder in "$WIN64" "$PAK_FOLDER"; do
     [ -w "$folder" ] || die "You may not change files in:
   $folder
-This script does not use root. Check the folder's owner, then run install.sh again. Nothing was changed."
+This script does not use root. Check the folder's owner, then run linux/install.sh again. Nothing was changed."
 done
 say "  Allowed."
 
@@ -115,7 +115,7 @@ say "  Backups go to $BACKUP"
 # The record lists every change for uninstall.sh. Tab separated:
 #   dir<TAB>path   file<TAB>created|replaced<TAB>path<TAB>backup   mods<TAB>path<TAB>name
 finished=0
-trap '[ "$finished" = 1 ] || echo "The install stopped. Run uninstall.sh to undo the changes made so far." >&2' EXIT
+trap '[ "$finished" = 1 ] || echo "The install stopped. Run linux/uninstall.sh to undo the changes made so far." >&2' EXIT
 
 make_dir() {
     if [ -d "$1" ]; then return 0; fi
@@ -237,4 +237,4 @@ say "  Last step, once: in Steam, open the game's Properties and set Launch Opti
 say '    WINEDLLOVERRIDES="dwmapi=n,b" %command%'
 say "  Then start the game. \"Performance mod ON\" shows at the main menu. F9 turns it on and off."
 say "  Backups and the record of changes: $BACKUP"
-say "  To undo everything: close the game and run: bash uninstall.sh"
+say "  To undo everything: close the game and run: bash linux/uninstall.sh"

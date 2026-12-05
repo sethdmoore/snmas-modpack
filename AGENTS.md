@@ -11,7 +11,7 @@ Top-level folders:
 - `tests/` holds the offline mock tests and the size check. They need no game.
 - `tools/` holds scripts that drive, profile and check the game.
 - `build/` packages the zip and writes `docs/INSTALL.txt`.
-- `linux/` holds the Linux installer and uninstaller. `windows/` holds the PowerShell ones.
+- `linux/` holds the Linux installer and uninstaller (the zip puts them in its own `linux/` folder). `windows/` holds the PowerShell ones.
 - `docs/` holds developer notes, porting notes, `INSTALL.txt` and the README images.
 - `config/` holds `Engine.ini.override`, the engine loading budgets.
 - `.github/workflows/` holds `native.yml`, which builds and verifies the native DLL.
