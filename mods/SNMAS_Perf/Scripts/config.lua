@@ -246,7 +246,8 @@ return {
     -- Only these maps get the cap. LoadIn and TransitionMap are loading screens and stay uncapped, because
     -- the streaming budgets below are per frame and a cap lowers how much loads per second.
     MenuMaps = { "/Game/Maps/Menus/PersistantMenu", "/Game/Maps/Menus/TitleScreen" },
-    MenuCheckFrames = 30,
+    -- Whether a menu map is up is checked this often, in seconds.
+    MenuCheckSeconds = 1,
 
     -- Sun shadow cost, off by default. "game" changes nothing, "balanced" or "fast" lower it. Measured on 2026-12-02
     -- facing the island from the docks, in ms per frame at about 11 ms: shadow map size 1024 -1.1, shadow distance
@@ -273,8 +274,8 @@ return {
     -- A key press is acted on once within this many seconds, so the real key and the polled one do not both fire.
     HotkeyDedupeSeconds = 0.5,
 
-    -- Which pawn the player controls is checked every this many frames (death swaps it for a ghost).
-    PawnCheckFrames = 30,
+    -- Which pawn the player controls is checked this often, in seconds (death swaps it for a ghost).
+    PawnCheckSeconds = 1,
     -- Ghost mode: false turns off the shadows of the light that follows the ghost.
     GhostLightShadows = false,
     -- Ghost mode full-screen fog strength, 0 to 1. nil leaves the game's value.

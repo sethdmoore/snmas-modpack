@@ -8,6 +8,10 @@ local perfEnv = os.getenv("MOCK_GPU") or os.getenv("MOCK_HB") or os.getenv("MOCK
 if true then
   function dofile(path)
     local cfg = realDofile(path)
+    -- The mock steps run in microseconds, so the once-a-second checks would never fire. Check every frame instead.
+    if path:find("SNMAS_Perf", 1, true) and path:find("config.lua", 1, true) and not os.getenv("MOCK_SLOWCHECK") then
+      cfg.MenuCheckSeconds, cfg.PawnCheckSeconds = 0, 0
+    end
     if perfEnv and path:find("SNMAS_Perf", 1, true) and path:find("config.lua", 1, true) then
       cfg.GpuPreset, cfg.ScreenPercentage = os.getenv("MOCK_GPU"), 80
       if os.getenv("MOCK_MENUCAP") then cfg.MenuFrameCap = 60 end
@@ -374,6 +378,39 @@ if os.getenv("MOCK_HBHOOK") then
   FireHook(path, { get = function() return near end })
   for _, f in ipairs(delayFns) do f() end
   print("hook while off leaves the game's timer:", near.timer)
+  os.exit(0)
+end
+if os.getenv("MOCK_SLOWCHECK") then
+  for i = 1, 5 do stepFn() end
+  MAPNAME = "World /Game/Maps/Menus/PersistantMenu.PersistantMenu"
+  for i = 1, 40 do stepFn() end
+  local before = cv["t.MaxFPS"]
+  CLK_OFF = CLK_OFF + 1.1
+  stepFn()
+  print("menu noticed within a second:", before, cv["t.MaxFPS"])
+  local seen, realPrint = 0, print
+  print = function(t, ...) if type(t) == "string" and t:find("player pawn is now", 1, true) then seen = seen + 1 end end
+  pawn = Obj("BP_PlayerCharacter_Ghost_C", {dist=0})
+  for i = 1, 40 do stepFn() end
+  local early = seen
+  CLK_OFF = CLK_OFF + 1.1
+  stepFn()
+  print = realPrint
+  print("pawn swap noticed after a second, not before:", early, seen)
+  os.exit(0)
+end
+if os.getenv("MOCK_PRUNE") then
+  local function count(k) local n = 0 for _ in (SHARED[k] or ""):gmatch(";") do n = n + 1 end return n end
+  local function settle() CLK_OFF = CLK_OFF + 10 for i = 1, 400 do stepFn() end end
+  settle()
+  local uro0, off0 = count("PerfProbe.uro"), count("PerfProbe.off")
+  for i = 2001, 2100 do
+    npcs[i].valid = false
+    for _, c in ipairs(comps) do if c.owner == npcs[i] then c.valid = false end end
+  end
+  settle()
+  local uro1, off1 = count("PerfProbe.uro"), count("PerfProbe.off")
+  print("prune uro:", uro0 - uro1, "off:", off0 - off1, "left:", uro1 > 0, off1 > 0)
   os.exit(0)
 end
 print("skel 10m:", iv(1000,"SkeletalMeshComponent"), "40m:", iv(4000,"SkeletalMeshComponent"), "300m:", iv(30000,"SkeletalMeshComponent"))

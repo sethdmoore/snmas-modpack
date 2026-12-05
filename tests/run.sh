@@ -110,7 +110,9 @@ check "$cs" $'coopsafe left: widget interval, snap queued:\t0\\.5\t1'
 if grep -qE '^    CoopThrottleReplicated = true' mods/SNMAS_Perf/Scripts/config.lua; then echo "FAIL  CoopThrottleReplicated must default to false"; fail=1; else echo "ok    CoopThrottleReplicated defaults to false"; fi
 timed=$(cd "$TMP" && MOCK_TIMED=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
 check "$timed" $'timed callbacks:\ttrue\tperf key:\ttrue\tdiagnostics key:\ttrue\tcalls counted:\ttrue'
-same() { sed 's/perfprobe-ab-[0-9]*/perfprobe-ab-N/' | grep -v '^timed callbacks:' | sort; }
+# The 10 second report prints when the mock's CPU clock passes 10 s, and the timed run burns more CPU, so the
+# report lines (and the blank lines the log adds after each) show up in one run and not the other.
+same() { sed 's/perfprobe-ab-[0-9]*/perfprobe-ab-N/' | grep -v -e '^timed callbacks:' -e '^$' -e '^\[SNMAS_Perf\] throttle: ' -e '^\[SNMAS_Perf\] cost per frame' -e '^\[SNMAS_Perf\] co-op: ' | sort; }
 if [ "$(same <<<"$timed")" == "$(same <<<"$plain")" ]; then echo "ok    timed run prints the same as the plain run"; else echo "FAIL  timed run differs from the plain run"; diff <(same <<<"$plain") <(same <<<"$timed") | head -10; fail=1; fi
 
 nohk=$(cd "$TMP" && MOCK_NOHOTKEYS=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
@@ -137,6 +139,11 @@ if grep -q 'error:\|npc sim not loaded\|npc navwalk not loaded\|stack traceback'
 if grep -qE '^    NpcSim = true' mods/SNMAS_Perf/Scripts/config.lua; then echo "FAIL  NpcSim must default to false"; fail=1; else echo "ok    NpcSim defaults to false"; fi
 if grep -qE '^    NpcNavWalk = true' mods/SNMAS_Perf/Scripts/config.lua; then echo "FAIL  NpcNavWalk must default to false"; fail=1; else echo "ok    NpcNavWalk defaults to false"; fi
 
+slow=$(cd "$TMP" && MOCK_SLOWCHECK=1 MOCK_MENUCAP=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$slow" $'menu noticed within a second:\tnil\t60'
+check "$slow" $'pawn swap noticed after a second, not before:\t0\t1'
+prune=$(cd "$TMP" && MOCK_PRUNE=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$prune" $'prune uro:\t100\toff:\t100\tleft:\ttrue\ttrue'
 reload=$(cd "$TMP" && "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" reload 2>&1)
 check "$reload" $'after full restore throttled:\t0\turo left on:\t0'
 check "$reload" $'before reload throttled:\t[1-9]'

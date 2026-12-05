@@ -1,5 +1,4 @@
 mods/SNMAS_LoadoutWheel/Scripts/main.lua 1676
-mods/SNMAS_Perf/Scripts/main.lua 1025
 native/SNMAS_Native/src/profiler.c 878
 native/SNMAS_Native/zig/profiler.zig 964
 tests/mock_loadoutwheel.lua 991

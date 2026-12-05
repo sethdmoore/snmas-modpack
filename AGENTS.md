@@ -25,7 +25,7 @@ Mods. Each mod's `Scripts/` holds `main.lua` (code), `config.lua` (settings with
 - `mods/SNMAS_LoadoutScroll/`: keeps wheel loadout bindings from scrolling menus. `main.lua` only.
 - `mods/SNMAS_LoadoutWheel/`: radial loadout wheel. Extra: `icons` and `itemicons`, both generated. `tools/` has their generators.
 - `mods/SNMAS_ModManager/`: Mods page on the title menu. Extra: `modstxt` (edits mods.txt), `update` (reads the update check).
-- `mods/SNMAS_Perf/`: F9 performance switches. Extra: `npcsim` (NPC route simulation).
+- `mods/SNMAS_Perf/`: F9 performance switches. `main.lua` holds the shared table `P`, the load order, startup and the F9 key. Extra: `track` (tracking, restore, saved URO and off state), `players` (menu check, other players, mode), `netupdate`, `throttle` (pause flag, hitch count, throttle pass: the file the native port replaces), `step` (per frame orchestration and the 10 s report), `ghost`, `gpu` (GPU presets, class list, `SetAll`), `healthbar`, `npcsim` (NPC route simulation), `navwalk`.
 - `mods/SNMAS_ProfilerOverlay/`: on-screen frame and cost overlay. `main.lua` only.
 - `mods/SNMAS_QuestTracker/`: tracker scaling and more quests. `pak/` builds the 3-quest limit pak. `main.lua` holds the shared table `S` and the wiring. Extra: `tracker` (scale, quest log read), `layout` (scroll area, hint), `colors`, `fill` (extra entries, log watch), `zonemap`, `probe`, `scrollkeys` (keys, Input rows).
 - `mods/SNMAS_SkipStartup/`: presses Continue on the news popup at startup. `main.lua` only.
@@ -36,7 +36,7 @@ Mods. Each mod's `Scripts/` holds `main.lua` (code), `config.lua` (settings with
 Tests:
 
 - `tests/run.sh`: runs every mock below, then `size.sh`. Also fails when a default such as `HealthBarTimer` changes.
-- `tests/mock.lua`: Perf and Diagnostics checks, switched by `MOCK_*` variables.
+- `tests/mock.lua`: Perf and Diagnostics checks, switched by `MOCK_*` variables. The mock checks the menu and pawn every frame, `MOCK_SLOWCHECK` runs the once a second timing.
 - `tests/mock_benchmark.lua`: SNMAS_Benchmark.
 - `tests/mock_keybinds.lua`: the shared key bind helper.
 - `tests/mock_levelwatch.lua`: SNMAS_TestDriver level watch.
