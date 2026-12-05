@@ -364,6 +364,8 @@ function C.IdleGate(every, probe, poll)
 end
 
 C.Widgets = dofile(here .. "/Widgets.lua")(C)
+C.Palette = dofile(here .. "/Palette.lua")(C)
+C.Pulse = dofile(here .. "/Pulse.lua")(C)
 C.KeyWatch = dofile(here .. "/KeyWatch.lua")(C)
 C.Keys = dofile(here .. "/Keys.lua")(C)
 

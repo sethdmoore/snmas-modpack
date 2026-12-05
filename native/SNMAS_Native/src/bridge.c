@@ -263,12 +263,33 @@ int Bridge_Exec(const char *mod, const char *code)
     return 1;
 }
 
+// SNMAS_PulseAdd(mod, widget, setter, period, lo, hi): numbers are object addresses and seconds. Returns 1 or 0.
+static int LuaPulseAdd(const void *lua)
+{
+    char mod[64];
+    ArgString(lua, mod, sizeof mod);
+    uintptr_t widget = (uintptr_t)g_get_number(lua, 1);
+    uintptr_t fn = (uintptr_t)g_get_number(lua, 1);
+    double period = g_get_number(lua, 1), lo = g_get_number(lua, 1), hi = g_get_number(lua, 1);
+    g_set_number(lua, Pulse_Add(mod, widget, fn, period, lo, hi));
+    return 1;
+}
+
+static int LuaPulseClear(const void *lua)
+{
+    char mod[64];
+    ArgString(lua, mod, sizeof mod);
+    Pulse_DropMod(mod);
+    return 0;
+}
+
 static void ForgetMod(const char *name)
 {
     AcquireSRWLockExclusive(&g_mods_lock);
     for (int i = 0; i < g_mod_count; i++) if (!strcmp(g_mods[i].name, name)) { g_mods[i] = g_mods[--g_mod_count]; break; }
     ReleaseSRWLockExclusive(&g_mods_lock);
     Keys_DropMod(name);
+    Pulse_DropMod(name);
 }
 
 static void OnLuaStop(void *self, const CStringView *mod, void *lua, void *main_lua, void *async_lua, void *hook_lua)
@@ -352,6 +373,8 @@ static void OnLuaStart(void *self, const CStringView *mod, void *lua, void *main
             Register(lua, "SNMAS_KeyWatch", LuaKeyWatch);
             Register(lua, "SNMAS_KeyUnwatch", LuaKeyUnwatch);
             Register(lua, "SNMAS_KeyForce", LuaKeyForce);
+            Register(lua, "SNMAS_PulseAdd", LuaPulseAdd);
+            Register(lua, "SNMAS_PulseClear", LuaPulseClear);
         }
         g_execute_string(lua, &sv);
     } __except (EXCEPTION_EXECUTE_HANDLER) {

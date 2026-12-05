@@ -24,6 +24,10 @@ return {
         kind = "engine", name = "/Script/Engine.PostProcessComponent",
         how = "the ghost pawn's post process, found with GetComponentByClass",
     },
+    PulseSetter = {
+        kind = "engine", name = "/Script/UMG.Widget:SetRenderOpacity",
+        how = "StaticFindObject, its address goes to SNMAS_PulseAdd, which calls it every frame so the Slate widget sees the opacity",
+    },
     WidgetBlueprintLibrary = {
         kind = "engine", name = "/Script/UMG.Default__WidgetBlueprintLibrary",
         how = "StaticFindObject, its Create makes the message widget",

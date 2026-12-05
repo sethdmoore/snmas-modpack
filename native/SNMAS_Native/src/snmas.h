@@ -39,6 +39,13 @@ void Keys_Force(const char *list);
 // Called once per frame on the game thread.
 void Keys_Frame(void);
 
+// Opacity pulse for widgets, see pulse.c. Pulse_Add returns 1 when the widget is registered.
+int Pulse_Add(const char *mod, uintptr_t widget, uintptr_t fn, double period, double lo, double hi);
+void Pulse_DropMod(const char *mod);
+double Pulse_Opacity(double t, double period, double lo, double hi);
+// Called once per frame on the game thread.
+void Pulse_Frame(void);
+
 // Runs Lua code in the state of the named mod. Returns 0 when the mod has no state or the call raised.
 int Bridge_Exec(const char *mod, const char *code);
 

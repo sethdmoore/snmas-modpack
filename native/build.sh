@@ -22,7 +22,7 @@ LANG_SEL=${NATIVE_LANG:-c}
 case "$LANG_SEL" in
 c)
     # -g0 keeps debug info out. The prefix map covers anything that still names the checkout. The source list is fixed, not a glob.
-    SOURCES=(SNMAS_Native/src/main.c SNMAS_Native/src/profiler.c SNMAS_Native/src/bridge.c SNMAS_Native/src/loops.c SNMAS_Native/src/keys.c SNMAS_Native/src/perfstep.c SNMAS_Native/src/update.c)
+    SOURCES=(SNMAS_Native/src/main.c SNMAS_Native/src/profiler.c SNMAS_Native/src/bridge.c SNMAS_Native/src/loops.c SNMAS_Native/src/keys.c SNMAS_Native/src/perfstep.c SNMAS_Native/src/pulse.c SNMAS_Native/src/update.c)
     zig cc -target x86_64-windows-gnu -O2 -g0 -shared -Wall -Wextra -Werror=date-time -fms-extensions \
         -ffile-prefix-map="$ROOT"=. -fno-ident \
         -o "$OUT/main.dll" "${SOURCES[@]}" -lwinhttp

@@ -28,11 +28,13 @@ Mods. Each mod's `Scripts/` holds `main.lua` (code), `config.lua` (settings with
 - `mods/SNMAS_Perf/`: F9 performance switches. `main.lua` holds the shared table `P`, the load order, startup and the F9 key. Extra: `track` (tracking, restore, saved URO and off state), `players` (menu check, other players, mode), `netupdate`, `throttle` (pause flag, hitch count, throttle pass: the Lua fallback), `nativestep` (picks native or Lua once, hands items to `perfstep.c` and applies what it queues), `step` (per frame orchestration and the 10 s report), `ghost`, `gpu` (GPU presets, class list, `SetAll`), `healthbar`, `npcsim` (NPC route simulation), `navwalk`.
 - `mods/SNMAS_ProfilerOverlay/`: on-screen frame and cost overlay. `main.lua` only.
 - `mods/SNMAS_QuestTracker/`: tracker scaling and more quests. `pak/` builds the 3-quest limit pak. `main.lua` holds the shared table `S` and the wiring. Extra: `tracker` (scale, quest log read), `layout` (scroll area, hint), `colors`, `fill` (extra entries, log watch), `questdata` (marker position from the quest data), `npcpos` (generated NPC positions), `zonemap`, `compass`, `probe`, `scrollkeys` (keys, Input rows).
+- `mods/SNMAS_QuestTracker/`: tracker scaling and more quests. `pak/` builds the 3-quest limit pak. `main.lua` holds the shared table `S` and the wiring. Extra: `tracker` (scale, quest log read), `layout` (scroll area, hint), `colors`, `fill` (extra entries, log watch), `zonemap`, `probe`, `scrollkeys` (keys, Input rows).
+- `mods/SNMAS_PlayerMarkers/`: map player markers get a color per player, your own marker is larger. `main.lua` only.
 - `mods/SNMAS_PetFix/`: co-op fix, unequipping a Whistle dismisses only the owner's pet. `main.lua` only.
 - `mods/SNMAS_SkipStartup/`: presses Continue on the news popup at startup. `main.lua` only.
 - `mods/SNMAS_TestDriver/`: dev only, runs `cmd.txt` input, never ships. Extra: `parse`, `levelwatch`, `loadtimer`.
 - `mods/SNMAS_UIScale/`: PageUp and PageDown scale the game UI. `main.lua` holds the shared state `S`, apply, keys and startup. Extra: `hud` (HUD anchor fix), `settingsrow` (the Options slider row).
-- `mods/shared/SNMASCommon/`: shared helpers. `SNMASCommon.lua`, `Keys.lua` (key binds), `KeyWatch.lua` (key state from native edges or a poll), `RadioRow.lua` (settings rows), `Widgets.lua` (widget tree helpers, `OnLive` and `PressButton` for startup screens), `names.lua`.
+- `mods/shared/SNMASCommon/`: shared helpers. `SNMASCommon.lua`, `Keys.lua` (key binds), `KeyWatch.lua` (key state from native edges or a poll), `RadioRow.lua` (settings rows), `Palette.lua` (HSV, color series), `Pulse.lua` (opacity pulse, native first, a Lua timer as fallback), `Widgets.lua` (widget tree helpers, `OnLive` and `PressButton` for startup screens), `names.lua`.
 
 Tests:
 
@@ -51,6 +53,7 @@ Tests:
 - `tests/mock_questtracker.lua`: SNMAS_QuestTracker.
 - `tests/mock_questmarkers.lua`: SNMAS_QuestTracker compass, quest data and saved color slots.
 - `tests/mock_petfix.lua`: SNMAS_PetFix.
+- `tests/mock_playermarkers.lua`: SNMAS_PlayerMarkers.
 - `tests/mock_skipstartup.lua`: SNMAS_SkipStartup.
 - `tests/mock_testdriver.lua`: SNMAS_TestDriver.
 - `tests/mock_uiscale.lua`: SNMAS_UIScale.
@@ -86,6 +89,7 @@ Tools:
 Native:
 
 - `native/SNMAS_Native/src/`: C sources of the shipped DLL. `perfstep.c` is the throttle pass (with `perfio.h` for its text formats and `perfreflect.h` for the engine lookups), `keys.c` the key poll.
+- `native/SNMAS_Native/src/`: C sources of the shipped DLL. `pulse.c` fades registered widgets through ProcessEvent, once per frame. The Zig port has no pulse yet.
 - `native/SNMAS_Native/zig/`: Zig port. `mem.zig` is the only reader of game memory.
 - `native/SNMAS_Native/native.cfg`: profiler hook switches, read once at game start.
 - `native/build.sh`: reproducible DLL build with zig. Calls `normalize_pe.py`.
