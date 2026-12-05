@@ -166,6 +166,9 @@ return {
     -- Work F9 may do per frame. A full pass over all objects spans many frames.
     FrameBudgetMs = 0.5,
     MaxActorsPerFrame = 25,
+    -- The throttle pass runs in SNMAS_Native when that module is new enough and its checks pass at startup.
+    -- false keeps the Lua pass.
+    NativeThrottle = true,
     MaxRescanPerFrame = 100,
     MaxRestorePerFrame = 200,
     -- Positions of actors that did not move are read again only every this many passes.

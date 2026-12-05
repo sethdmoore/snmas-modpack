@@ -86,6 +86,7 @@ local function SetAll(on)
     else
         SetMenu(false)
         opt.on = false
+        P.nat.Off()
         if P.NpcSim then P.NpcSim.ReleaseAll() end
         if P.NavWalk then P.NavWalk.Restore() end
         local q = { i = 1 }
@@ -93,7 +94,7 @@ local function SetAll(on)
             for _, e in ipairs(rec.items) do q[#q + 1] = e end
         end
         opt.restoreQueue = q
-        ResetTracking()
+        ResetTracking(true)
         C.SetCVars(Config.ThreadingCVars, false, "PerfProbe.cvars")
         RestoreNet()
         C.SetCVars(Config.SoloOnlyCVars, false, "SNMAS.solo")

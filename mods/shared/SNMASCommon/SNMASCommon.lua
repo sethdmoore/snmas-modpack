@@ -158,7 +158,11 @@ function C.LoadShared(name)
 end
 function C.SaveShared(name, v) pcall(function() ModRef:SetSharedVariable(name, v) end) end
 function C.GetFlag(name) return C.LoadShared(name) == "1" end
-function C.SetFlag(name, on) C.SaveShared(name, on and "1" or "") end
+function C.SetFlag(name, on)
+    C.SaveShared(name, on and "1" or "")
+    -- The native throttle pass pauses at once, without waiting for the performance mod to read the flag.
+    if name == "SNMAS.perfPaused" and type(SNMAS_PerfPause) == "function" then pcall(SNMAS_PerfPause, on and 1 or 0) end
+end
 
 -- Flags the mods use to coordinate.
 C.Flags = {

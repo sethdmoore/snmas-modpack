@@ -25,7 +25,7 @@ local P = { C = C, N = N, Config = Config, opt = opt, log = log, try = try, UEHe
             ROOT = ROOT, uroDirty = false }
 
 -- Load order matters: a module copies the functions of the earlier ones when it loads.
-for _, file in ipairs({ "healthbar", "track", "players", "netupdate", "throttle", "step", "ghost", "gpu" }) do
+for _, file in ipairs({ "healthbar", "nativestep", "track", "players", "netupdate", "throttle", "step", "ghost", "gpu" }) do
     dofile(ROOT .. "/Scripts/" .. file .. ".lua")(P)
 end
 

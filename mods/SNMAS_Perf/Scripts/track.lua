@@ -105,6 +105,7 @@ local function Track(o, mc, pawn, pc)
     end
     rec.items[#rec.items + 1] = e
     opt.count = opt.count + 1
+    if P.nat.mode then P.nat.Add(e, rec, oaddr) end
 end
 
 local function SetInterval(e, iv)
@@ -126,10 +127,19 @@ local function SetOff(e, off)
 end
 
 local function Restore(e)
+    -- The native pass keeps the interval, ticking and timer state, so it says what to undo and puts the interval back.
+    local bits = e.nh and P.nat.Forget(e)
     if not e.obj:IsValid() then return end
-    if e.hbSlow then P.SetHealthTimer(e, Config.HealthBarGameInterval) e.hbSlow = false end
-    if e.off then SetOff(e, false) end
-    if e.cur ~= e.orig then SetInterval(e, e.orig) end
+    if bits then
+        if bits & 2 ~= 0 then P.SetHealthTimer(e, Config.HealthBarGameInterval) end
+        e.hbSlow = false
+        if bits & 1 ~= 0 or e.off then SetOff(e, false) end
+        e.cur = e.orig
+    else
+        if e.hbSlow then P.SetHealthTimer(e, Config.HealthBarGameInterval) e.hbSlow = false end
+        if e.off then SetOff(e, false) end
+        if e.cur ~= e.orig then SetInterval(e, e.orig) end
+    end
     if e.uro ~= nil then
         pcall(function()
             e.obj.bEnableUpdateRateOptimizations = e.uro
@@ -144,6 +154,7 @@ end
 -- A dead object's saved URO and off entries are dropped too. Nothing restores them, and a new object
 -- that reuses the freed address would otherwise pick up the stale entry in Track.
 local function Forget(e)
+    if e.nh then P.nat.Free(e) end
     opt.seen[e.addr] = nil
     if uroSaved[e.addr] or offSaved[e.addr] then
         uroSaved[e.addr], offSaved[e.addr] = nil, nil
@@ -172,13 +183,15 @@ local function Compact()
     opt.owners, opt.ownerByAddr, opt.count = keep, byAddr, n
 end
 
-local function ResetTracking()
+local function ResetTracking(keepNative)
+    if not keepNative then P.nat.Reset() end
     opt.owners, opt.ownerByAddr, opt.seen, opt.count = {}, {}, {}, 0
     opt.cursor, opt.pending, opt.pawn = 1, nil, nil
     opt.scanQueue = {}
     for i, mc in ipairs(opt.classes) do opt.scanQueue[i] = mc end
 end
 
+P.SetByUs = SetByUs
 P.PersistURO = PersistURO
 P.IntervalFor = IntervalFor
 P.Track = Track

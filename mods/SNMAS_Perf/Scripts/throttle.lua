@@ -4,11 +4,20 @@ local log, try, UEHelpers = P.log, P.try, P.UEHelpers
 local Restore, SetOff, SetInterval, IntervalFor, Compact = P.Restore, P.SetOff, P.SetInterval, P.IntervalFor, P.Compact
 
 -- The pause flag, the slow frame count and the throttle pass. Step calls these three and nothing else in
--- this file, so a native version replaces the file.
+-- this file. With the native module, nativestep.lua takes over once at startup and these stay as the fallback.
 
 -- The flag and the frame time are read every HousekeepingFrames frames, because each read is an engine call.
 -- Counts of slow frames are then scaled up to the whole window. Returns true on a frame that samples.
 local function Housekeeping()
+    if P.nat.mode then
+        -- The native pass is paused straight away by SetFlag. Lua notices within a second.
+        local now = os.clock()
+        if now - (opt.hkAt or -1e9) >= 1 then
+            opt.hkAt = now
+            opt.paused = C.GetFlag(C.Flags.PerfPaused)
+        end
+        return false
+    end
     opt.hk = (opt.hk or 0) + 1
     local sample = opt.hk >= Config.HousekeepingFrames
     if sample then
@@ -29,6 +38,7 @@ local function SampleHitch()
 end
 
 local function ThrottlePass(px, py, pz, locs)
+    if P.nat.mode then return P.nat.Frame() end
     -- os.clock under Wine ticks in whole milliseconds, so the count limit is what actually bounds a step.
     local owners = opt.owners
     local limit = math.min(#owners, Config.MaxActorsPerFrame)

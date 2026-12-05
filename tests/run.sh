@@ -115,6 +115,35 @@ check "$timed" $'timed callbacks:\ttrue\tperf key:\ttrue\tdiagnostics key:\ttrue
 same() { sed 's/perfprobe-ab-[0-9]*/perfprobe-ab-N/' | grep -v -e '^timed callbacks:' -e '^$' -e '^\[SNMAS_Perf\] throttle: ' -e '^\[SNMAS_Perf\] cost per frame' -e '^\[SNMAS_Perf\] co-op: ' | sort; }
 if [ "$(same <<<"$timed")" == "$(same <<<"$plain")" ]; then echo "ok    timed run prints the same as the plain run"; else echo "FAIL  timed run differs from the plain run"; diff <(same <<<"$plain") <(same <<<"$timed") | head -10; fail=1; fi
 
+# The native throttle pass, through the fake bridge in tests/perfnative_fake.lua, throttles what the Lua pass throttles.
+# The particle lines of the co-op scenarios depend on whether the first scan came before the switch to co-op, which
+# follows the CPU clock, so they differ between two runs of the Lua pass too.
+nsame() { same | grep -v -e '^location calls:' -e '^\[SNMAS_Perf\] native pass' -e '^particle 40m' -e '^100m drawn' -e '^100.1m hidden'; }
+nat=$(cd "$TMP" && MOCK_NATIVE=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$nat" 'throttle: native pass'
+check "$nat" $'location calls:\t[0-9]\n'
+check "$plain" 'throttle: Lua path \(native module missing or older\)'
+if [ "$(nsame <<<"$nat")" == "$(nsame <<<"$plain")" ]; then echo "ok    native pass prints the same as the Lua pass"; else echo "FAIL  native pass differs from the Lua pass"; diff <(nsame <<<"$plain") <(nsame <<<"$nat") | head -10; fail=1; fi
+nrdy=$(cd "$TMP" && MOCK_NATIVE=notready "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$nrdy" 'throttle: Lua path \(native layout not ready\)'
+if [ "$(nsame <<<"$nrdy")" == "$(nsame <<<"$plain")" ]; then echo "ok    declined native module prints the same as the Lua pass"; else echo "FAIL  declined native module differs from the Lua pass"; fail=1; fi
+odd=$(cd "$TMP" && MOCK_NATIVEODD=1 MOCK_NATIVE=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+check "$odd" $'odd interval kept while on, put back on off:\t0\\.07\t0\\.07'
+check "$odd" 'interval Lua read 0, memory 0\.07, using memory'
+check "$odd" 'throttle: native pass'
+for scenario in MOCK_MP=1 MOCK_CLIENT=1 MOCK_HB=1 MOCK_EXEMPT=1 MOCK_MPLATE=1 MOCK_COOPSAFE=host MOCK_COOPSAFE=client MOCK_COOPSAFE=switch MOCK_PRUNE=1 MOCK_NETRATE=1; do
+    a=$(cd "$TMP" && env "$scenario" "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+    b=$(cd "$TMP" && env "$scenario" MOCK_NATIVE=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
+    if [ "$(nsame <<<"$a")" == "$(nsame <<<"$b")" ]; then echo "ok    native pass matches the Lua pass in $scenario"; else echo "FAIL  native pass differs from the Lua pass in $scenario"; diff <(nsame <<<"$a") <(nsame <<<"$b") | head -10; fail=1; fi
+done
+
+# The native throttle pass on fake engine memory. Skipped when there is no C compiler.
+if command -v cc >/dev/null; then
+    if cc -O1 -Wall -Wextra -o "$TMP/perfstep_test" "$REPO/tools/perfstep_test.c" -lm && perf=$("$TMP/perfstep_test"); then echo "ok    perfstep.c on fake engine memory"; else echo "FAIL  perfstep.c on fake engine memory"; echo "$perf" | grep FAIL; fail=1; fi
+else
+    echo "skip  perfstep.c test, no cc"
+fi
+
 nohk=$(cd "$TMP" && MOCK_NOHOTKEYS=1 "$LUA" "$REPO/tests/mock.lua" "$TMP/mods" 2>&1)
 check "$nohk" $'default hotkeys bound:\t0'
 if grep -qE '^    Hotkeys = true' mods/SNMAS_Diagnostics/Scripts/config.lua; then echo "FAIL  Diagnostics Hotkeys must default to false"; fail=1; else echo "ok    Diagnostics Hotkeys defaults to false"; fi

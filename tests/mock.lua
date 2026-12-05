@@ -90,7 +90,18 @@ end
 function ExecuteInGameThread(f) f() end
 Q = {}
 function ExecuteInGameThreadAfterFrames(n, f) if AB_LIVE then f() elseif AB_QUEUE then Q[#Q + 1] = f end end
-function LoopInGameThreadAfterFrames(n, f) stepFn = f return 1 end
+-- MOCK_NATIVE=1 runs the throttle pass through the fake SNMAS_Native bridge, notready makes it decline, missing leaves it out.
+local nativeMode = os.getenv("MOCK_NATIVE")
+OBJ = {}
+local FAKE
+if nativeMode == "1" or nativeMode == "notready" then
+  FAKE = assert(loadfile(MODS .. "/../tests/perfnative_fake.lua"))()
+  FAKE.Install(OBJ, nativeMode == "1" and "ready" or "notready")
+end
+function LoopInGameThreadAfterFrames(n, f)
+  stepFn = FAKE and function() FAKE.Frame() f() end or f
+  return 1
+end
 function LoopInGameThreadWithDelay(ms, f) delayFns[#delayFns+1] = f return 2 end
 function ExecuteInGameThreadWithDelay(ms, f) timers[#timers+1] = f end
 HOOKS = {}
@@ -103,7 +114,7 @@ function RegisterLoadMapPreHook(f) PREHOOK = f end
 local nextAddr = 1
 local function Obj(cls, props)
   local o = props or {}
-  o.addr = nextAddr; nextAddr = nextAddr + 1; o.cls = cls; o.valid = true
+  o.addr = nextAddr; nextAddr = nextAddr + 1; o.cls = cls; o.valid = true; OBJ[o.addr] = o
   return setmetatable(o, {__index = function(s, k)
     local m = {
     IsValid=function(s) return s.valid end, GetAddress=function(s) return s.addr end,
@@ -143,6 +154,8 @@ BT_FAR = Obj("BehaviorTreeComponent", {owner = Obj("BP_AI_Controller_C", {dist =
 comps[#comps + 1] = BT_NEAR
 comps[#comps + 1] = BT_FAR
 PPV = nil
+-- MOCK_NATIVEODD: the first movement component already has an interval that Lua cannot read (it reads 0).
+if os.getenv("MOCK_NATIVEODD") then comps[2].iv = 0.07 comps[2].GetComponentTickInterval = function() return 0 end end
 if os.getenv("MOCK_MP") or os.getenv("MOCK_CLIENT") or os.getenv("MOCK_MPCOSMETIC") or os.getenv("MOCK_MPLATE") or os.getenv("MOCK_NETRATE") or os.getenv("MOCK_EXEMPT") or os.getenv("MOCK_COOPSAFE") then MP_ON = not (os.getenv("MOCK_MPLATE") or os.getenv("MOCK_COOPSAFE") == "switch") MP_P2 = Obj("BP_PlayerCharacter_C", {dist=35000}) end
 if MP_P2 then
   local ctl = Obj("BP_PlayerController_C", {dist=30000})
@@ -397,6 +410,15 @@ if os.getenv("MOCK_SLOWCHECK") then
   stepFn()
   print = realPrint
   print("pawn swap noticed after a second, not before:", early, seen)
+  os.exit(0)
+end
+if os.getenv("MOCK_NATIVEODD") then
+  local c = comps[2]
+  for i = 1, 100 do stepFn() end
+  local during = c.iv
+  binds.F9()
+  for i = 1, 400 do stepFn() end
+  print("odd interval kept while on, put back on off:", during, c.iv)
   os.exit(0)
 end
 if os.getenv("MOCK_PRUNE") then

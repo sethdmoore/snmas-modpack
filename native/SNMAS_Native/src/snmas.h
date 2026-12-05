@@ -41,3 +41,23 @@ void Keys_Frame(void);
 
 // Runs Lua code in the state of the named mod. Returns 0 when the mod has no state or the call raised.
 int Bridge_Exec(const char *mod, const char *code);
+
+// The throttle pass, see perfstep.c. PerfStep_Frame runs once per frame on the game thread.
+void PerfStep_Frame(void);
+int Perf_Ready(void);
+double Perf_ProbeTick(uintptr_t addr, int kind);
+double Perf_ProbeState(uintptr_t addr, int kind);
+int Perf_Calibrate(uintptr_t addr, double x, double y, double z);
+void Perf_Config(const char *s);
+void Perf_Rule(int id, const char *s);
+void Perf_Reset(void);
+int Perf_Add(uintptr_t owner, uintptr_t obj, int kind, int rule, double orig, double cur, int off);
+int Perf_Forget(int handle, int restore);
+void Perf_Free(int handle);
+void Perf_Set(int on, int coop);
+void Perf_Pause(int p);
+void Perf_Pawn(uintptr_t addr);
+void Perf_Players(const char *list);
+size_t Perf_Drain(char *out, size_t cap, int max, int scanned);
+void Perf_Rendered(const char *list);
+size_t Perf_Stats(char *out, size_t cap);

@@ -25,7 +25,7 @@ Mods. Each mod's `Scripts/` holds `main.lua` (code), `config.lua` (settings with
 - `mods/SNMAS_LoadoutScroll/`: keeps wheel loadout bindings from scrolling menus. `main.lua` only.
 - `mods/SNMAS_LoadoutWheel/`: radial loadout wheel. Extra: `icons` and `itemicons`, both generated. `tools/` has their generators.
 - `mods/SNMAS_ModManager/`: Mods page on the title menu. Extra: `modstxt` (edits mods.txt), `update` (reads the update check).
-- `mods/SNMAS_Perf/`: F9 performance switches. `main.lua` holds the shared table `P`, the load order, startup and the F9 key. Extra: `track` (tracking, restore, saved URO and off state), `players` (menu check, other players, mode), `netupdate`, `throttle` (pause flag, hitch count, throttle pass: the file the native port replaces), `step` (per frame orchestration and the 10 s report), `ghost`, `gpu` (GPU presets, class list, `SetAll`), `healthbar`, `npcsim` (NPC route simulation), `navwalk`.
+- `mods/SNMAS_Perf/`: F9 performance switches. `main.lua` holds the shared table `P`, the load order, startup and the F9 key. Extra: `track` (tracking, restore, saved URO and off state), `players` (menu check, other players, mode), `netupdate`, `throttle` (pause flag, hitch count, throttle pass: the Lua fallback), `nativestep` (picks native or Lua once, hands items to `perfstep.c` and applies what it queues), `step` (per frame orchestration and the 10 s report), `ghost`, `gpu` (GPU presets, class list, `SetAll`), `healthbar`, `npcsim` (NPC route simulation), `navwalk`.
 - `mods/SNMAS_ProfilerOverlay/`: on-screen frame and cost overlay. `main.lua` only.
 - `mods/SNMAS_QuestTracker/`: tracker scaling and more quests. `pak/` builds the 3-quest limit pak. `main.lua` holds the shared table `S` and the wiring. Extra: `tracker` (scale, quest log read), `layout` (scroll area, hint), `colors`, `fill` (extra entries, log watch), `zonemap`, `probe`, `scrollkeys` (keys, Input rows).
 - `mods/SNMAS_PetFix/`: co-op fix, unequipping a Whistle dismisses only the owner's pet. `main.lua` only.
@@ -45,6 +45,7 @@ Tests:
 - `tests/mock_loadoutscroll.lua`: SNMAS_LoadoutScroll.
 - `tests/mock_loadoutwheel.lua`: SNMAS_LoadoutWheel.
 - `tests/mock_modmanager.lua`: SNMAS_ModManager.
+- `tests/perfnative_fake.lua`: a Lua stand-in for the native `SNMAS_Perf*` functions. `MOCK_NATIVE=1` in `tests/mock.lua` runs the Perf scenarios through it (`notready` makes it decline).
 - `tests/mock_npcsim.lua`: SNMAS_Perf NPC route simulation.
 - `tests/mock_profileroverlay.lua`: SNMAS_ProfilerOverlay.
 - `tests/mock_questtracker.lua`: SNMAS_QuestTracker.
@@ -76,12 +77,13 @@ Tools:
 - `tools/prof-window.sh`: prints profiler windows logged since a byte offset.
 - `tools/prof-analyze.py`: averages each label in a profiler results file.
 - `tools/scan_test.c`: runs `scan.h` against the game exe on Linux.
+- `tools/perfstep_test.c`: runs `perfstep.c` on Linux against fake engine memory. `tests/run.sh` builds and runs it.
 - `tools/virustotal.sh`: prints a file's sha256 and its VirusTotal link. Sends nothing.
 - `tools/netcoop.sh`: two network co-op copies of the game (A hosts, B joins) with their own install copies and Proton prefixes. Setup takes a save snapshot and a Goldberg DLL, and refuses any path under the real game or compatdata folder.
 
 Native:
 
-- `native/SNMAS_Native/src/`: C sources of the shipped DLL.
+- `native/SNMAS_Native/src/`: C sources of the shipped DLL. `perfstep.c` is the throttle pass (with `perfio.h` for its text formats and `perfreflect.h` for the engine lookups), `keys.c` the key poll.
 - `native/SNMAS_Native/zig/`: Zig port. `mem.zig` is the only reader of game memory.
 - `native/SNMAS_Native/native.cfg`: profiler hook switches, read once at game start.
 - `native/build.sh`: reproducible DLL build with zig. Calls `normalize_pe.py`.

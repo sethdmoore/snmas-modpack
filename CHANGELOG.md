@@ -15,6 +15,7 @@
 - Switch the patch, the native module and each mod on or off only on the Mods page in the title menu. The uninstallers remove the patch under either name.
 - Quest tracker without the patch shows the game's 3 quests, with no extra entries and no extra map markers. A test covers it.
 - Profiler overlay: lists the Lua callbacks that cost the most time per second (mod, file and line), read straight from the native module with no stats file. An older native module still works through the files. Nothing changes while the overlay is off.
+- Performance mod: with the native module loaded, the per-frame throttle pass (which tick interval each tracked object gets) runs in native code instead of Lua. It picks the same intervals for the same objects and honours the same settings. The plan is to cut its cost from 0.35 to 0.49 ms per frame to about 0.02 to 0.06 ms, not yet measured in game. Without a new enough native module, or when its startup checks fail, the Lua pass runs as before. `NativeThrottle = false` in `config.user.lua` forces the Lua pass. F9 off restores everything either way.
 
 ## 0.1.5-beta.2
 

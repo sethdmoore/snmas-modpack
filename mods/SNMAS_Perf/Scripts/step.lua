@@ -8,20 +8,30 @@ local Housekeeping, SampleHitch, ThrottlePass = P.Housekeeping, P.SampleHitch, P
 
 local uroSavedAt = 0
 
+-- os.clock ticks in whole milliseconds under Wine, so one lap is 0 or 1 ms. Summed over many frames the average is
+-- still right, because the tick lands at a random point of the frame. Names are fixed, so a lap allocates nothing.
+local lapMark
+local worstKey = { pawn = "w_pawn", scan = "w_scan", rescan = "w_rescan", players = "w_players", pass = "w_pass" }
+local function Lap(name)
+    local n = os.clock()
+    local d, c = (n - lapMark) * 1000, opt.cost
+    lapMark = n
+    c[name] = (c[name] or 0) + d
+    local wk = worstKey[name]
+    if d > (c[wk] or 0) then c[wk] = d end
+end
+
+local noLocs = {}
+local function PawnLoc(pawn)
+    local ok, l = pcall(pawn.K2_GetActorLocation, pawn)
+    if ok and l then return l.X, l.Y, l.Z end
+end
+
 local function Step()
     local t0 = os.clock()
     opt.cost = opt.cost or { frames = 0 }
     opt.cost.frames = opt.cost.frames + 1
-    -- os.clock ticks in whole milliseconds under Wine, so one lap is 0 or 1 ms. Summed over many frames the
-    -- average is still right, because the tick lands at a random point of the frame.
-    local mark = t0
-    local function Lap(name)
-        local n = os.clock()
-        local d, c = (n - mark) * 1000, opt.cost
-        mark = n
-        c[name] = (c[name] or 0) + d
-        if d > (c["w_" .. name] or 0) then c["w_" .. name] = d end
-    end
+    lapMark = t0
 
     local q = opt.restoreQueue
     if q then
@@ -58,6 +68,7 @@ local function Step()
         if not pawn then return end
     end
 
+    if P.nat.mode == nil then P.nat.Pick(pawn) end
     Lap("pawn")
     -- Scanning a class is spread over frames too: FindAllOf once, then a fixed number of objects per frame.
     if not opt.pending and #opt.scanQueue > 0 then
@@ -85,17 +96,29 @@ local function Step()
     end
 
     Lap("rescan")
-    local okp, ploc = pcall(pawn.K2_GetActorLocation, pawn)
-    if not okp or not ploc then return end
-    local px, py, pz = ploc.X, ploc.Y, ploc.Z
-    local locs = OtherPlayerLocations(pawn)
-    UpdateMode(#locs)
-    NetUpdatePass(px, py, pz, locs)
-    if P.NpcSim then
-        -- Only the machine that decides the AI, and only when every other player's position is known.
-        P.NpcSim.Step(px, py, pz, locs, not opt.client and (opt.players or 0) <= #locs + 1)
+    -- The native pass reads the pawn position itself. Lua reads it only for what still needs it.
+    local px, py, pz
+    if not P.nat.mode then
+        px, py, pz = PawnLoc(pawn)
+        if not px then return end
     end
-    if P.NavWalk then P.NavWalk.Step(not opt.client and (opt.players or 0) <= #locs + 1) end
+    -- A solo player with nothing that needs the other players is checked every few frames, not every frame.
+    local locs = noLocs
+    opt.nf = (opt.nf or 0) + 1
+    if not (P.nat.mode and opt.mode == "solo" and not P.NpcSim and not P.NavWalk and opt.nf % 8 ~= 0) then
+        locs = OtherPlayerLocations(pawn)
+        UpdateMode(#locs)
+        if not px and (opt.mode ~= "solo" or P.NpcSim or P.NavWalk) then
+            px, py, pz = PawnLoc(pawn)
+            if not px then return end
+        end
+        NetUpdatePass(px, py, pz, locs)
+        if P.NpcSim then
+            -- Only the machine that decides the AI, and only when every other player's position is known.
+            P.NpcSim.Step(px, py, pz, locs, not opt.client and (opt.players or 0) <= #locs + 1)
+        end
+        if P.NavWalk then P.NavWalk.Step(not opt.client and (opt.players or 0) <= #locs + 1) end
+    end
     Lap("players")
 
 
@@ -115,15 +138,21 @@ local function Step()
     if ms > opt.maxStepMs then opt.maxStepMs = ms end
     if now - opt.lastReport > 10 then
         opt.lastReport = now
-        local hist = {}
-        for _, rec in ipairs(opt.owners) do
-            for _, e in ipairs(rec.items) do
-                local k = e.off and "off" or string.format("%.3fs", e.cur)
-                hist[k] = (hist[k] or 0) + 1
-            end
-        end
+        local ns = P.nat.mode and P.nat.Stats()
         local parts = {}
-        for k, v in pairs(hist) do parts[#parts + 1] = k .. "=" .. v end
+        if ns then
+            opt.hitches, opt.hitchesAfterScan = ns.hitches, ns.after
+            for i, v in ipairs(ns.hist) do parts[i] = v end
+        else
+            local hist = {}
+            for _, rec in ipairs(opt.owners) do
+                for _, e in ipairs(rec.items) do
+                    local k = e.off and "off" or string.format("%.3fs", e.cur)
+                    hist[k] = (hist[k] or 0) + 1
+                end
+            end
+            for k, v in pairs(hist) do parts[#parts + 1] = k .. "=" .. v end
+        end
         table.sort(parts)
         -- SNMAS_Diagnostics reads this to log which classes grow.
         do
@@ -144,9 +173,13 @@ local function Step()
         end
         log("cost per frame, average ms (worst ms) over %d frames: %s", n, table.concat(parts2, ", "))
         opt.cost = { frames = 0 }
+        if ns then
+            log("native pass: %d frames, average %.1f us, worst %.0f us, %d faults, queue tokens a=%d r=%d d=%d o=%d",
+                ns.frames, ns.us, ns.worst, ns.faults, ns.tokens.a or 0, ns.tokens.r or 0, ns.tokens.d or 0, ns.tokens.o or 0)
+        end
         if P.NpcSim then log("%s", P.NpcSim.Report()) end
         if P.NavWalk then log("%s", P.NavWalk.Report()) end
-        if (opt.players or 0) > 1 or #(opt.otherLocs or {}) > 0 then
+        if px and ((opt.players or 0) > 1 or #(opt.otherLocs or {}) > 0) then
             local near = math.huge
             for _, l in ipairs(opt.otherLocs or {}) do
                 near = math.min(near, math.sqrt((l[1] - px) ^ 2 + (l[2] - py) ^ 2 + (l[3] - pz) ^ 2))

@@ -138,6 +138,114 @@ static int LuaKeyForce(const void *lua)
     return 0;
 }
 
+// The throttle pass in perfstep.c. Addresses travel as numbers, which hold a 47 bit pointer exactly.
+static uintptr_t ArgAddr(const void *lua) { return (uintptr_t)(uint64_t)g_get_number(lua, 1); }
+
+static int LuaPerfReady(const void *lua) { g_set_bool(lua, (unsigned char)Perf_Ready()); return 1; }
+
+static int LuaPerfProbeTick(const void *lua)
+{
+    uintptr_t a = ArgAddr(lua);
+    g_set_number(lua, Perf_ProbeTick(a, (int)g_get_number(lua, 1)));
+    return 1;
+}
+
+static int LuaPerfProbeState(const void *lua)
+{
+    uintptr_t a = ArgAddr(lua);
+    g_set_number(lua, Perf_ProbeState(a, (int)g_get_number(lua, 1)));
+    return 1;
+}
+
+static int LuaPerfCalibrate(const void *lua)
+{
+    uintptr_t a = ArgAddr(lua);
+    double x = g_get_number(lua, 1), y = g_get_number(lua, 1), z = g_get_number(lua, 1);
+    g_set_bool(lua, (unsigned char)Perf_Calibrate(a, x, y, z));
+    return 1;
+}
+
+static int LuaPerfConfig(const void *lua)
+{
+    char s[1024];
+    ArgString(lua, s, sizeof s);
+    Perf_Config(s);
+    return 0;
+}
+
+static int LuaPerfRule(const void *lua)
+{
+    int id = (int)g_get_number(lua, 1);
+    char s[256];
+    ArgString(lua, s, sizeof s);
+    Perf_Rule(id, s);
+    return 0;
+}
+
+static int LuaPerfReset(const void *lua) { (void)lua; Perf_Reset(); return 0; }
+
+static int LuaPerfAdd(const void *lua)
+{
+    uintptr_t owner = ArgAddr(lua), obj = ArgAddr(lua);
+    int kind = (int)g_get_number(lua, 1), rule = (int)g_get_number(lua, 1);
+    double orig = g_get_number(lua, 1), cur = g_get_number(lua, 1);
+    int off = (int)g_get_number(lua, 1);
+    g_set_number(lua, Perf_Add(owner, obj, kind, rule, orig, cur, off));
+    return 1;
+}
+
+static int LuaPerfForget(const void *lua)
+{
+    int h = (int)g_get_number(lua, 1);
+    g_set_number(lua, Perf_Forget(h, (int)g_get_number(lua, 1)));
+    return 1;
+}
+
+static int LuaPerfFree(const void *lua) { Perf_Free((int)g_get_number(lua, 1)); return 0; }
+
+static int LuaPerfSet(const void *lua)
+{
+    int on = (int)g_get_number(lua, 1);
+    Perf_Set(on, (int)g_get_number(lua, 1));
+    return 0;
+}
+
+static int LuaPerfPause(const void *lua) { Perf_Pause((int)g_get_number(lua, 1)); return 0; }
+static int LuaPerfPawn(const void *lua) { Perf_Pawn(ArgAddr(lua)); return 0; }
+
+static int LuaPerfPlayers(const void *lua)
+{
+    char s[256];
+    ArgString(lua, s, sizeof s);
+    Perf_Players(s);
+    return 0;
+}
+
+static int LuaPerfDrain(const void *lua)
+{
+    static char buf[4096];
+    int max = (int)g_get_number(lua, 1);
+    size_t n = Perf_Drain(buf, sizeof buf, max, (int)g_get_number(lua, 1));
+    g_set_string(lua, buf, n);
+    return 1;
+}
+
+static int LuaPerfRendered(const void *lua)
+{
+    static char s[4096];
+    ArgString(lua, s, sizeof s);
+    Perf_Rendered(s);
+    return 0;
+}
+
+static int LuaPerfStats(const void *lua)
+{
+    static char buf[2048];
+    size_t n = Perf_Stats(buf, sizeof buf);
+    g_set_string(lua, buf, n);
+    return 1;
+}
+
 int Bridge_Exec(const char *mod, const char *code)
 {
     void *lua = NULL;
@@ -222,6 +330,23 @@ static void OnLuaStart(void *self, const CStringView *mod, void *lua, void *main
         Register(lua, "SNMAS_SetProfiling", LuaSetProfiling);
         Register(lua, "SNMAS_ProfilerStats", LuaProfilerStats);
         Register(lua, "SNMAS_ReportLoop", LuaReportLoop);
+        Register(lua, "SNMAS_PerfReady", LuaPerfReady);
+        Register(lua, "SNMAS_PerfProbeTick", LuaPerfProbeTick);
+        Register(lua, "SNMAS_PerfProbeState", LuaPerfProbeState);
+        Register(lua, "SNMAS_PerfCalibrate", LuaPerfCalibrate);
+        Register(lua, "SNMAS_PerfConfig", LuaPerfConfig);
+        Register(lua, "SNMAS_PerfRule", LuaPerfRule);
+        Register(lua, "SNMAS_PerfReset", LuaPerfReset);
+        Register(lua, "SNMAS_PerfAdd", LuaPerfAdd);
+        Register(lua, "SNMAS_PerfForget", LuaPerfForget);
+        Register(lua, "SNMAS_PerfFree", LuaPerfFree);
+        Register(lua, "SNMAS_PerfSet", LuaPerfSet);
+        Register(lua, "SNMAS_PerfPause", LuaPerfPause);
+        Register(lua, "SNMAS_PerfPawn", LuaPerfPawn);
+        Register(lua, "SNMAS_PerfPlayers", LuaPerfPlayers);
+        Register(lua, "SNMAS_PerfDrain", LuaPerfDrain);
+        Register(lua, "SNMAS_PerfRendered", LuaPerfRendered);
+        Register(lua, "SNMAS_PerfStats", LuaPerfStats);
         // Key watching needs the stop event, or a reloaded mod would leave a dead state to call.
         if (g_register_stop) {
             Register(lua, "SNMAS_KeyWatch", LuaKeyWatch);
