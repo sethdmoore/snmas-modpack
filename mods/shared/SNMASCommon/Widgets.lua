@@ -167,6 +167,18 @@ function W.InsertAt(parent, idx, widget, opts)
     return added and "reorder" or false
 end
 
+-- Adds clone to template's parent (an Overlay, else any panel with AddChild) with the template's slot padding and
+-- alignment. Returns false when the parent could not take it.
+function W.AddBeside(template, clone)
+    local parent = try(function() return template:GetParent() end)
+    if not Valid(parent) then return false end
+    local l = W.SlotLayout(template)
+    local slot = try(function() return parent:AddChildToOverlay(clone) end) or try(function() return parent:AddChild(clone) end)
+    if not slot then return false end
+    W.ApplySlotLayout(clone, l)
+    return true
+end
+
 -- Live widgets sit under the transient game instance. Class defaults and designer templates live under /Game or
 -- carry Default__ in their path.
 function W.IsLive(w)

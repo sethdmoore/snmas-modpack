@@ -24,7 +24,7 @@ local W = C.Widgets
 
 function S.FindChild(w, wanted) return W.FindByNameContent(w, wanted) end
 
-for _, file in ipairs({ "tracker", "layout", "colors", "zonemap", "fill", "probe", "scrollkeys" }) do
+for _, file in ipairs({ "tracker", "layout", "colors", "questdata", "zonemap", "compass", "fill", "probe", "scrollkeys" }) do
     dofile(ROOT .. "/Scripts/" .. file .. ".lua")(S)
 end
 local ScaleTracker, ScaleAllTrackers, FillAllTrackers = S.ScaleTracker, S.ScaleAllTrackers, S.FillAllTrackers
@@ -62,6 +62,7 @@ LoopInGameThreadWithDelay(2000, function()
     S.HookInitTracker()
     ScaleAllTrackers()
     FillAllTrackers()
+    if Config.CompassMarkers then S.HookCompass() S.RefreshCompasses() end
     if Config.ProbeOnStart then pcall(Probe) end
 end)
 
@@ -71,7 +72,7 @@ end)
 
 pcall(function()
     RegisterLoadMapPostHook(function()
-        Delayed(function() HookNewTrackers() S.HookInitTracker() ScaleAllTrackers() FillAllTrackers() end)
+        Delayed(function() HookNewTrackers() S.HookInitTracker() ScaleAllTrackers() FillAllTrackers() if Config.CompassMarkers then S.RefreshCompasses() end end)
     end)
 end)
 

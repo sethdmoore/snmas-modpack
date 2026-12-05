@@ -6,7 +6,7 @@ return {
     TrackedTag = "Quest.Tracked",
 
     -- Render scale for the on-screen quest tracker. 1.0 is the game's size.
-    TrackerScale = 0.85,
+    TrackerScale = 1.0,
     -- Point the tracker shrinks toward, 0 to 1 on each axis. { X = 1, Y = 0 } keeps the top right corner in place.
     TrackerPivot = { X = 1.0, Y = 0.0 },
 
@@ -48,6 +48,12 @@ return {
 
     -- Add a quest marker to the world map for every tracked quest, not just the first 3.
     ZoneMapMarkers = true,
+
+    -- Give every tracked quest a compass chalice, as the game does for its first 3.
+    CompassMarkers = true,
+    -- A marker that has no position from the game gets one from the quest data and a saved list of NPC positions.
+    -- This covers quests waiting for their turn-in and the NPCs a co-op client does not have.
+    MarkerFallback = true,
 
     -- Delay before scaling a newly created tracker, so its own Construct runs first.
     ApplyDelayMs = 500,

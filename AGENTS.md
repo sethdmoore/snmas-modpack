@@ -27,7 +27,7 @@ Mods. Each mod's `Scripts/` holds `main.lua` (code), `config.lua` (settings with
 - `mods/SNMAS_ModManager/`: Mods page on the title menu. Extra: `modstxt` (edits mods.txt), `update` (reads the update check).
 - `mods/SNMAS_Perf/`: F9 performance switches. `main.lua` holds the shared table `P`, the load order, startup and the F9 key. Extra: `track` (tracking, restore, saved URO and off state), `players` (menu check, other players, mode), `netupdate`, `throttle` (pause flag, hitch count, throttle pass: the Lua fallback), `nativestep` (picks native or Lua once, hands items to `perfstep.c` and applies what it queues), `step` (per frame orchestration and the 10 s report), `ghost`, `gpu` (GPU presets, class list, `SetAll`), `healthbar`, `npcsim` (NPC route simulation), `navwalk`.
 - `mods/SNMAS_ProfilerOverlay/`: on-screen frame and cost overlay. `main.lua` only.
-- `mods/SNMAS_QuestTracker/`: tracker scaling and more quests. `pak/` builds the 3-quest limit pak. `main.lua` holds the shared table `S` and the wiring. Extra: `tracker` (scale, quest log read), `layout` (scroll area, hint), `colors`, `fill` (extra entries, log watch), `zonemap`, `probe`, `scrollkeys` (keys, Input rows).
+- `mods/SNMAS_QuestTracker/`: tracker scaling and more quests. `pak/` builds the 3-quest limit pak. `main.lua` holds the shared table `S` and the wiring. Extra: `tracker` (scale, quest log read), `layout` (scroll area, hint), `colors`, `fill` (extra entries, log watch), `questdata` (marker position from the quest data), `npcpos` (generated NPC positions), `zonemap`, `compass`, `probe`, `scrollkeys` (keys, Input rows).
 - `mods/SNMAS_PetFix/`: co-op fix, unequipping a Whistle dismisses only the owner's pet. `main.lua` only.
 - `mods/SNMAS_SkipStartup/`: presses Continue on the news popup at startup. `main.lua` only.
 - `mods/SNMAS_TestDriver/`: dev only, runs `cmd.txt` input, never ships. Extra: `parse`, `levelwatch`, `loadtimer`.
@@ -49,6 +49,7 @@ Tests:
 - `tests/mock_npcsim.lua`: SNMAS_Perf NPC route simulation.
 - `tests/mock_profileroverlay.lua`: SNMAS_ProfilerOverlay.
 - `tests/mock_questtracker.lua`: SNMAS_QuestTracker.
+- `tests/mock_questmarkers.lua`: SNMAS_QuestTracker compass, quest data and saved color slots.
 - `tests/mock_petfix.lua`: SNMAS_PetFix.
 - `tests/mock_skipstartup.lua`: SNMAS_SkipStartup.
 - `tests/mock_testdriver.lua`: SNMAS_TestDriver.
@@ -68,6 +69,7 @@ Tools:
 - `tools/dev-install.sh`: links the mods into the game for hot reload.
 - `tools/after_update.py`: runs every breakage check after a game update.
 - `tools/verify_names.py`: checks each `names.lua` against the installed game.
+- `tools/gen_npcpos.py`: writes the QuestTracker NPC position list from the TestDriver `npcdump` output.
 - `tools/uasset.py`: reads cooked `.uasset` headers for `verify_names.py`.
 - `tools/manifest_json.lua`: prints a `names.lua` as JSON for `verify_names.py`.
 - `tools/game-baseline.json`: hashes of the recorded install, from `just record-baseline`.

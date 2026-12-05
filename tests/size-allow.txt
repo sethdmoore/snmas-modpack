@@ -2,4 +2,4 @@ mods/SNMAS_LoadoutWheel/Scripts/main.lua 1676
 native/SNMAS_Native/src/profiler.c 878
 native/SNMAS_Native/zig/profiler.zig 964
 tests/mock_loadoutwheel.lua 991
-tests/mock_questtracker.lua 817
+tests/mock_questtracker.lua 819

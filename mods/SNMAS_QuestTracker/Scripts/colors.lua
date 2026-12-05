@@ -43,6 +43,23 @@ return function(S)
 
     local slotOf, holder = {}, {}
 
+    -- Slots are saved, so a quest keeps its color across game restarts too. Without it the slots would be handed
+    -- out again in quest log order, and a quest tracked after the others could take red from an older one.
+    local SLOT_FILE = S.ROOT .. "/slots.txt"
+    pcall(function()
+        for line in io.lines(SLOT_FILE) do
+            local id, slot = line:match("^(%S+)=(%d+)$")
+            if id then slotOf[id] = tonumber(slot) end
+        end
+    end)
+    local function SaveSlots()
+        pcall(function()
+            local f = assert(io.open(SLOT_FILE, "w"))
+            for id, slot in pairs(slotOf) do f:write(id, "=", slot, "\n") end
+            f:close()
+        end)
+    end
+
     -- A tracked quest keeps its slot for as long as it stays tracked. A quest tracked again later asks for its old
     -- slot first and takes the lowest free one if another quest holds it.
     local function AssignColors(list)
@@ -51,6 +68,7 @@ return function(S)
         for slot, id in pairs(holder) do
             if not current[id] then holder[slot] = nil end
         end
+        local changed = false
         for _, q in ipairs(list) do
             if holder[slotOf[q.id] or 0] ~= q.id then
                 local s = slotOf[q.id]
@@ -58,10 +76,12 @@ return function(S)
                     s = 1
                     while holder[s] do s = s + 1 end
                 end
+                if slotOf[q.id] ~= s then changed = true end
                 slotOf[q.id] = s
                 holder[s] = q.id
             end
         end
+        if changed then SaveSlots() end
     end
 
     local function ColorOf(id)

@@ -60,6 +60,7 @@ return function(S)
         local rest = {}
         local tracked = TrackedQuests(comp)
         watched[key] = { tracker = tracker, comp = comp, sig = TrackedSignature(tracked) }
+        if Config.CompassMarkers and not secondPass then S.RefreshCompasses() end
         for i, q in ipairs(tracked) do
             local skip = readable and shown[q.id] or (not readable and i <= #base)
             if not skip then rest[#rest + 1] = q end
@@ -146,6 +147,7 @@ return function(S)
     local function WatchQuestLog()
         -- The zone map class is loaded when the map is first built, so its hook is retried here.
         if Config.ZoneMapMarkers then HookZoneMap() end
+        if Config.CompassMarkers then S.HookCompass() end
         for key, w in pairs(watched) do
             if not valid(w.tracker) then
                 watched[key] = nil
@@ -158,6 +160,7 @@ return function(S)
                         log("tracked quests changed without InitTracker, refreshing")
                         pcall(function() w.tracker[N("InitTracker")](w.tracker) end)
                         ScheduleFill(w.tracker)
+                        if Config.CompassMarkers then S.RefreshCompasses() end
                     end
                 end
             end

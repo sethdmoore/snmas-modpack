@@ -426,6 +426,13 @@ public:
 };
 ```
 
+## 16. Quest markers on a co-op client
+
+- The game finds a turn-in NPC with `GetAllActorsOfClass(BP_AI_NPC)`. Measured in co-op: the host has 371 NPC actors, the client 58, and none of the named level NPCs. So on a client the compass and map get no position for a quest that waits for its turn-in.
+- Finished quest parts (`Complete`) also carry no NPC and no location, so the game shows no marker for them even on the host.
+- SNMAS_QuestTracker reads each quest's static data and falls back to `Scripts/npcpos.lua`, a list of NPC positions. The list is a snapshot, so a roaming NPC may stand elsewhere.
+- Regenerate it on a host in a world: run the TestDriver command `npcdump` (`tools/drive.sh "npcdump"`), then `python3 tools/gen_npcpos.py mods/SNMAS_TestDriver/npcs.txt`.
+
 ## Tools in the repository
 
 - `SNMAS_Diagnostics` (off by default) is the profiler that produced the costs above. F7 measures the top ticking classes, F6 A/B-tests console variables, F8 dumps tick state per class.

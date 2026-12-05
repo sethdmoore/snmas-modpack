@@ -4,7 +4,7 @@ return function(S)
     local log, try, valid = S.log, S.try, S.valid
     local HIDDEN = S.HIDDEN
     local IsRuntimeInstance, TrackedQuests, PlayerComponentFor = S.IsRuntimeInstance, S.TrackedQuests, S.PlayerComponentFor
-    local Invalidate, AssignColors, ColorOf = S.Invalidate, S.AssignColors, S.ColorOf
+    local Invalidate, AssignColors, ColorOf, QuestTarget = S.Invalidate, S.AssignColors, S.ColorOf, S.QuestTarget
 
     -- Zone map quest markers ---------------------------------------------------------------------------------
     -- WBP_ZoneMap.InitQuestMarker loops over its QuestMarkers array and shows marker i for tracked quest i, with
@@ -15,19 +15,6 @@ return function(S)
 
     local HookZoneMap
     local zoneAppendFailed = false
-    local function CloneIntoParent(template, clone)
-        local parent = try(function() return template:GetParent() end)
-        if not valid(parent) then return false end
-        local slot = try(function() return parent:AddChildToOverlay(clone) end)
-        local from = try(function() return template.Slot end)
-        if slot and valid(from) then
-            for _, prop in ipairs({ "HorizontalAlignment", "VerticalAlignment", "Padding" }) do
-                pcall(function() slot[prop] = from[prop] end)
-            end
-        end
-        return slot ~= nil
-    end
-
     local function GrowZoneMap(zone)
         if zoneAppendFailed or not valid(zone) or not IsRuntimeInstance(zone) then return false end
         local comp = PlayerComponentFor(zone)
@@ -53,7 +40,7 @@ return function(S)
                 pcall(function() circle[prop] = tc[prop] end)
             end
             pcall(function() marker:SetVisibility(HIDDEN) end)
-            if not (CloneIntoParent(tm, marker) and CloneIntoParent(tc, circle)) then log("could not place zone map marker %d", n) break end
+            if not (C.Widgets.AddBeside(tm, marker) and C.Widgets.AddBeside(tc, circle)) then log("could not place zone map marker %d", n) break end
             pcall(function() markers[n] = marker end)
             pcall(function() circles[n] = circle end)
             if (try(function() return markers:GetArrayNum() end) or 0) < n then
@@ -69,7 +56,7 @@ return function(S)
 
     -- InitQuestMarker shows marker i for tracked quest i, in quest log order, and tints its Icon by position.
     local function ColorZoneMarkers(zone)
-        if not Config.QuestColors or not valid(zone) or not IsRuntimeInstance(zone) then return end
+        if not valid(zone) or not IsRuntimeInstance(zone) then return end
         local comp = PlayerComponentFor(zone)
         local markers = try(function() return zone[N("ZoneQuestMarkers")] end)
         if not valid(comp) or not markers then return end
@@ -79,12 +66,22 @@ return function(S)
             local marker = try(function() return markers[i] end)
             local icon = valid(marker) and try(function() return marker[N("MarkerIcon")] end)
             local color = ColorOf(q.id)
+            -- A quest waiting for its turn-in has no map data in the game, so its marker stays collapsed.
+            if valid(marker) and Config.MarkerFallback and try(function() return marker:GetVisibility() end) == S.COLLAPSED then
+                local target = QuestTarget(comp, q)
+                if target then
+                    pcall(function() marker[N("MarkerQuest")] = q.quest end)
+                    pcall(function() marker[N("MarkerPartLocation")] = target end)
+                    pcall(function() marker[N("MarkerNpcPosition")] = target end)
+                    pcall(function() marker:SetVisibility(4) end)
+                end
+            end
             -- The designer set the chalice brush on the 3 built-in markers only. A created marker has a blank brush and draws a square.
             local first = i > 1 and try(function() return markers[1][N("MarkerIcon")] end)
             if valid(icon) and valid(first) and not valid(try(function() return icon.Brush.ResourceObject end)) then
                 pcall(function() icon.Brush = first.Brush end)
             end
-            if valid(icon) and color then
+            if valid(icon) and color and Config.QuestColors then
                 pcall(function() icon[N("SetColorAndOpacity")](icon, color) end)
                 Invalidate(icon)
             end

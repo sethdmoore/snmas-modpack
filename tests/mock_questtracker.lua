@@ -332,7 +332,7 @@ end
 GameInitTracker(live)
 check("nothing happens before the player component exists", live.scale == nil and #extrasOf(live) == 0)
 for _, l in ipairs(loops) do l() end
-check("runtime tracker scaled to 0.85", live.scale == 0.85)
+check("runtime tracker scaled to 1.0", live.scale == 1.0)
 check("Blueprint template left alone", template.scale == nil and #extrasOf(template) == 0)
 check("InitTracker hook registered", hooks["/Game/Moz/Journal/QuestLog/Tracker/QuestTracker.QuestTracker_C:InitTracker"] ~= nil)
 runDelayed()
@@ -485,7 +485,7 @@ local fresh = Tracker("QuestTracker_C /Engine/Transient.GameEngine_0:BP_GameInst
 notify.f(fresh)
 GameInitTracker(fresh)
 runDelayed()
-check("respawned tracker scaled, wrapped and filled", fresh.scale == 0.85 and #extrasOf(fresh) == 5 and select(3, layoutOf(fresh)) ~= nil)
+check("respawned tracker scaled, wrapped and filled", fresh.scale == 1.0 and #extrasOf(fresh) == 5 and select(3, layoutOf(fresh)) ~= nil)
 
 -- Probe
 local probeFile
@@ -525,7 +525,7 @@ live.scale = nil
 maphook()
 runDelayed()
 runDelayed()
-check("map load rescales and refills", live.scale == 0.85)
+check("map load rescales and refills", live.scale == 1.0)
 
 -- A player reported: track quests one at a time on a fresh tracker. Each refresh must paint every tracked quest.
 do
@@ -574,7 +574,9 @@ do
     local markerClass, hookPath = Class("MapMarker_C"), "/Game/Moz/Map/MapOverhaul/WBP_ZoneMap.WBP_ZoneMap_C:InitQuestMarker"
     local overlay = Obj(Class("Overlay"), "Overlay /Engine/Transient.zone.MapOverlay", { kids = {}, slots = {} })
     overlay.AddChildToOverlay = function(s, c) s.kids[#s.kids + 1] = c c.parent = s
-        local slot = { IsValid = function() return true end } c.Slot = slot s.slots[#s.slots + 1] = slot return slot end
+        local slot = { IsValid = function() return true end, SetPadding = function(self, v) self.Padding = v end,
+            SetHorizontalAlignment = function(self, v) self.HorizontalAlignment = v end, SetVerticalAlignment = function(self, v) self.VerticalAlignment = v end }
+        c.Slot = slot s.slots[#s.slots + 1] = slot return slot end
     local function Marker()
         local m = Obj(markerClass, "MapMarker_C /Engine/Transient.zone.QuestMarker_" .. nextAddr, {})
         m.GetParent = function(s) return s.parent end
@@ -599,7 +601,7 @@ do
         local ms, cs = {}, {}
         for n = 1, 3 do
             local m, c = Marker(), Image()
-            overlay:AddChildToOverlay(m) m.Slot.HorizontalAlignment = "Left" m.Slot.Padding = n
+            overlay:AddChildToOverlay(m) m.Slot.HorizontalAlignment = "Left" m.Slot.Padding = { Left = n, Top = 0, Right = 0, Bottom = 0 }
             overlay:AddChildToOverlay(c) c.Slot.HorizontalAlignment = "Left"
             ms[n], cs[n] = m, c
         end
@@ -636,7 +638,7 @@ do
     for _, m in ipairs(zone.ms) do if m.vis == 0 then shown = shown + 1 end end
     check("every tracked quest has a visible marker", shown == 7)
     check("clones sit in the template's parent with its alignment", zone.ms[7].parent == overlay and zone.ms[7].Slot.HorizontalAlignment == "Left"
-        and zone.ms[7].Slot.Padding == 3 and zone.cs[7].parent == overlay)
+        and zone.ms[7].Slot.Padding.Left == 3 and zone.cs[7].parent == overlay)
     check("circle clones copy the template's brush", zone.cs[7].Brush == "circleBrush" and zone.cs[7].ColorAndOpacity == "circleColor")
     h.post({ get = function() return zone end }) runDelayed()
     check("a second map open adds nothing and does not re-init", #zone.ms == 7 and zone.inits == 2)

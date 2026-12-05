@@ -438,6 +438,20 @@ function handlers.npccull(_, w)
     if w[1] == "on" then cull.Set(true) elseif w[1] == "off" then cull.Set(false) elseif w[1] ~= "stats" then return "usage: npccull on|off|stats" end
     return cull.Stats()
 end
+-- npcdump: writes npcs.txt next to cmd.txt, one line per NPC actor: ID, X, Y, Z. tools/gen_npcpos.py turns it into
+-- SNMAS_QuestTracker's npcpos.lua. Run it on a host, a client has most NPC actors missing.
+function handlers.npcdump()
+    local f = io.open(ROOT .. "/npcs.txt", "w")
+    if not f then return "cannot write npcs.txt" end
+    local n = 0
+    for _, a in ipairs(try(FindAllOf, "BP_AI_NPC_C") or {}) do
+        local id = try(function() return a.ID:ToString() end)
+        local l = try(function() return a:K2_GetActorLocation() end)
+        if id and l then n = n + 1 f:write(string.format("%s\t%.0f\t%.0f\t%.0f\n", id, l.X, l.Y, l.Z)) end
+    end
+    f:close()
+    return n .. " NPCs written"
+end
 function handlers.wait(_, w) return { wait = math.ceil((tonumber(w[1]) or 0) / Config.PollMs) } end
 
 local run -- the batch being executed
