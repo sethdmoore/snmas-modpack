@@ -177,7 +177,8 @@ return {
     MarkerPartLocation = { kind = "property", name = "QuestPartLocation", asset = "/Game/Moz/Map/MapMarker", how = "position of a zone map quest marker" },
     MarkerNpcPosition = { kind = "property", name = "NPC Position", asset = "/Game/Moz/Map/MapMarker", how = "position a marker uses once the quest is ready to turn in" },
     QuestLibPath = {
-        kind = "engine", name = "/Game/Blueprints/PlayerComponents/BPFL_PlayerComponent.Default__BPFL_PlayerComponent_C",
+        kind = "class", name = "/Game/Blueprints/PlayerComponents/BPFL_PlayerComponent.Default__BPFL_PlayerComponent_C",
+        asset = "/Game/Blueprints/PlayerComponents/BPFL_PlayerComponent",
         how = "StaticFindObject, GetQuestDataFromQuestName reads the quest data",
     },
     GetQuestData = { kind = "function", name = "GetQuestDataFromQuestName", asset = "/Game/Blueprints/PlayerComponents/BPFL_PlayerComponent", how = "called with an out table" },
